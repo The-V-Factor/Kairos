@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="./fueling.css">
     <link rel="stylesheet" href="./components.css">
     <link rel="stylesheet" href="./ruler.css">
+    <link rel="stylesheet" href="./motion.css">
     <link rel="stylesheet" href="./workbench.css">
     <script src="./theme-init.js"></script>
     <title>Kairos · 骑行补给</title>
@@ -25,7 +26,7 @@
       <header class="masthead">
         <a class="wordmark" href="./" aria-label="Kairos 首页">KAIROS</a>
         <nav class="desk-nav" aria-label="主导航"><a href="./" aria-current="page">当前计划</a><button id="browse-library" type="button">计划库</button><a href="./calculator.html">补给计算器</a></nav>
-        <div class="masthead-actions"><button id="theme" class="theme-badge" type="button" aria-label="更换皮肤" aria-haspopup="dialog"><span data-icon="palette"></span><span id="theme-name"></span></button><button id="history" class="icon-button" type="button" aria-label="历史计划" title="历史计划" aria-haspopup="dialog"><span data-icon="history"></span></button><button id="account" class="icon-button" type="button" aria-label="个人菜单" title="个人菜单" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" popovertarget="account-menu"><span data-icon="person"></span></button></div>
+        <div class="masthead-actions"><button id="theme" class="theme-badge" type="button" aria-label="切换骑行视图" aria-haspopup="dialog"><span data-icon="palette"></span><span id="theme-name"></span></button><button id="history" class="icon-button" type="button" aria-label="历史计划" title="历史计划" aria-haspopup="dialog"><span data-icon="history"></span></button><button id="account" class="icon-button" type="button" aria-label="个人菜单" title="个人菜单" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu" popovertarget="account-menu"><span data-icon="person"></span></button></div>
       </header>
       <div id="account-menu" class="account-menu" popover="auto" role="menu" aria-label="个人菜单"><button id="profile-entry" type="button" role="menuitem" aria-haspopup="dialog"><span data-icon="person"></span>个人档案</button><a href="./calculator.html" role="menuitem"><span data-icon="calculator"></span>补给计算器</a><button id="help" type="button" role="menuitem" aria-haspopup="dialog"><span data-icon="help"></span>设置与说明</button></div>
       <main>
@@ -47,7 +48,7 @@
           <div class="object-stage"><span id="detail-type"></span><div id="detail-art"></div><strong id="detail-distance"></strong></div>
           <h3 id="detail-name"></h3>
           <p id="detail-prompt"><span>手表提示</span><strong id="detail-reminder"></strong></p>
-          <button id="detail-edit" class="secondary" type="button">编辑补给点</button>
+          <button id="detail-edit" class="secondary" type="button" aria-label="编辑补给点"><span>编辑补给点</span><span data-icon="pencil" aria-hidden="true"></span></button>
         </aside>
         </div>
             <aside class="send-dock" aria-label="下载计划">
@@ -107,8 +108,8 @@
 
     <dialog id="theme-dialog" class="sheet theme-sheet" aria-labelledby="theme-title">
       <div class="sheet-grabber" aria-hidden="true"><i></i></div>
-      <div class="sheet-header"><button class="icon-button" type="button" data-close aria-label="关闭皮肤选择"><span data-icon="close"></span></button><h2 id="theme-title">皮肤</h2><span class="header-spacer"></span></div>
-      <div class="sheet-body"><div id="theme-options" class="theme-options" role="radiogroup" aria-label="皮肤"></div><p id="theme-status" role="status" class="notice" hidden></p></div>
+      <div class="sheet-header"><button class="icon-button" type="button" data-close aria-label="关闭骑行视图选择"><span data-icon="close"></span></button><h2 id="theme-title">骑行视图</h2><span class="header-spacer"></span></div>
+      <div class="sheet-body"><div id="theme-options" class="theme-options" role="radiogroup" aria-label="骑行视图"></div><p id="theme-status" role="status" class="notice" hidden></p></div>
     </dialog>
 
     <dialog id="library-dialog" class="sheet library-sheet" aria-labelledby="library-title">

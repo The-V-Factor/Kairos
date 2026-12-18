@@ -8,6 +8,7 @@ import { newID } from '../plan.mjs';
 import { storeProfile } from '../profile.mjs';
 import { storeGels } from '../gels.mjs';
 import { hapticsKey } from '../haptics.mjs';
+import { themes, themeKey } from '../themes.mjs';
 const frame=document.querySelector('iframe'),out=document.querySelector('#results');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const check=(v,m)=>{if(!v)throw Error(m);};
@@ -56,12 +57,71 @@ document.getElementById('run').onclick=async()=>{
  if(available){toggle.checked=false;toggle.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));check(localStorage.getItem(hapticsKey)==='false','关闭没有保存');await load();await click('account');await click('help');check(!$('haptics-toggle').checked,'关闭未保持');}
  ok('触感支持时默认开启并可保存关闭；不支持时不遮挡浏览');
  $('help-dialog').close();
- for(const theme of ['rhythm','trail','journal','pocket','precision']){
- frame.contentDocument.documentElement.dataset.theme=theme;await wait(50);
+ const savedLibrary=localStorage.getItem(libraryKey);
+ for(const {id:theme} of themes){
+ await click('theme');
+ [...$('theme-options').children].find(button=>button.dataset.themeID===theme).click();
+ await wait(200);
+ check(localStorage.getItem(themeKey)===theme,'视图没有保存');
+ check(curve('ruler')===savedCurve,`${theme}切换时海拔线变化`);
  check(frame.contentDocument.documentElement.scrollWidth<=402,`${theme}横向溢出`);
  const color=frame.contentWindow.getComputedStyle($('ruler').querySelector('.ruler-profile')).stroke;check(color!=='none',`${theme}曲线缺色`);
+ if(['atlas','ride'].includes(theme)){
+  const footer=$('ride-stage').querySelector('.motion-footer');
+  check(footer&&!footer.querySelector('canvas, [role="slider"]'),`${theme}播放区重复绘制海拔图`);
+  check(['back','play','next'].every(key=>footer.querySelector(`[data-${key}]`))&&footer.querySelector('.stage-add'),`${theme}播放或补给操作缺失`);
+  check($('ruler').querySelector('.ruler-elevation-label')&&$('ruler').querySelector('.ruler-ticks text:not(.ruler-elevation-label)')&&$('ruler').querySelector('[data-ruler="fit"]'),`${theme}坐标或全览控件缺失`);
+  ok(`${theme}保留播放和补给操作，共用下方带坐标的海拔尺`);
+ }
+ if(['trail','rhythm','journal','precision'].includes(theme)) {
+  const edit=$('detail-edit').getBoundingClientRect();
+  check(edit.height>=44&&edit.bottom<=frame.contentDocument.querySelector('.send-dock').getBoundingClientRect().top,`${theme}选中站点无法在首屏编辑`);
+ }
  check($('ruler').querySelector('.ruler-marker').getBoundingClientRect().height>=44,'补给点击区域过小');ok(`${theme}海拔距离尺布局与补给点击区域`);
  }
+ check(localStorage.getItem(libraryKey)===savedLibrary,'切换视图改变了计划数据');
+ ok('全部骑行视图共用同一份计划，不改写计划库');
+
+ seed();await load();await click('theme');
+ [...$('theme-options').children].find(b=>b.dataset.themeID==='pit').click();await wait(350);
+ const stage=selector=>$('ride-stage').querySelector(selector);
+ const stored=()=>activeEntry(loadLibrary(localStorage).library).plan.stops;
+ const original=JSON.stringify(stored());
+ const settled=async condition=>{
+  const end=Date.now()+3500;
+  while(!condition()&&Date.now()<end)await wait(40);
+ };
+ stage('.jersey button:nth-child(2)').click();
+ check(stage('.pit-strip').getAttribute('aria-valuenow')==='14500','口袋未选中水壶的准确里程');
+ check(stage('.pit-metrics b').textContent==='75.0 km'&&stage('.pit-metrics span:last-child').textContent===$('ruler').querySelector('output small').textContent,'装车台与海拔尺读数不符');
+ ok('装车台同步全程、当前里程和路书海拔');
+ check(stage('.pit-action').dataset.action==='pour','水壶未提供倒水动作');
+ stage('.pit-action').click();await settled(()=>stored().length===4);
+ check(stored().length===4&&!stored().some(p=>p.distanceMeters===14500),'倒水没有移除所选水壶');
+ await click('undo');check(JSON.stringify(stored())===original,'撤销没有恢复同一补给点');
+ ok('倒水移除与撤销保留其余站和原 ID');
+ await settled(()=>stage('.pit-action').getAttribute('aria-disabled')==='false');
+ stage('[data-fuel=gel]').click();
+ check(stage('.pit-action').dataset.action==='pack','空位缺少封胶动作');
+ stage('.pit-action').click();check(stored().length===6,'封胶没有写入计划');
+ await settled(()=>stage('.pit-action').dataset.action==='tear');
+ check(stage('.pit-action').dataset.action==='tear','装入后缺少撕开动作');
+ await click('undo');check(JSON.stringify(stored())===original,'撤销添加后原有补给点变化');
+ ok('在空位封胶、切换为撕开移除并撤销添加');
+
+ frame.style.width='1280px';frame.style.height='840px';
+ try {
+  await load();await settled(()=>stage('.jersey button'));
+  stage('.jersey button:nth-child(2)').click();stage('.pit-object').click();await wait(280);
+  await click('delete-stop');await wait(140);
+  if(!frame.contentWindow.matchMedia('(prefers-reduced-motion: reduce)').matches){
+   const box=stage('.pit-object').getBoundingClientRect();
+   check(box.top>=0&&box.bottom<=840&&stage('.pit-action').getAttribute('aria-disabled')==='true','从编辑器移除时滚出了装车台');
+  }
+  await settled(()=>stored().length===4);await click('undo');
+  check(JSON.stringify(stored())===original,'编辑器移除后无法撤销');
+  ok('桌面编辑器移除时保持装车台可见并能撤销');
+ } finally {frame.style.width='';frame.style.height='';}
  out.textContent+=`\n全部通过：${n} 项。`;
  }catch(e){out.textContent+=`\n失败（已通过 ${n} 项）：${e.message}`;}
 };

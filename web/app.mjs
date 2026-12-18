@@ -5,6 +5,7 @@ import { encodeWorkout, validatePlan, distanceLabel, roundedMeters } from './wor
 import { sharePrepared, shareSupport } from './share.mjs';
 import { kinds, newID, parseDistance, validateDraft, saveStop } from './plan.mjs';
 import { fuelArtwork, icon } from './artwork.mjs';
+import { setupWorkbench } from './motion/workbench.mjs';
 import { DistanceRuler, setRulerHaptics } from './ruler.mjs';
 import { entryTerrain } from './terrain.mjs';
 import { loadHaptics, storeHaptics } from './haptics.mjs';
@@ -26,7 +27,7 @@ let themeID = loadTheme(storage);
 let library = loaded.library;
 let plan = activeEntry(library)?.plan ?? null;
 let writable = loaded.writable;
-let prepared = null, sharing = false, cursor = (plan?.totalDistanceMeters ?? 0) / 2, deleted = null, editing = null;
+let prepared = null, sharing = false, cursor = (plan?.totalDistanceMeters ?? 0) / 2, undoStop = null, editing = null;
 let removedPlan = null, libraryTab = 'plans', libraryMode = 'list', managedEntry = null, routeDraft = null, gelDraft = null, readPlanGel = () => null, storageNotice = loaded.message;
 let draft = null, reminderWasEdited = false, selectedID = null, swipedID = null;
 const removing = new Set();
@@ -36,6 +37,7 @@ for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = ic
 for (const button of document.querySelectorAll('[data-kind]')) button.querySelector('.type-art').innerHTML = fuelArtwork(button.dataset.kind);
 const ruler = new DistanceRuler($('ruler'), value => {
   cursor = value;
+  workbench.browse(value);
   const nearest = plan?.stops.reduce((best, stop) => {
     const delta = Math.abs(stop.distanceMeters - value);
     if (!best || delta < Math.abs(best.distanceMeters - value)
@@ -52,12 +54,17 @@ const ruler = new DistanceRuler($('ruler'), value => {
   const list = $('stops'), row = rows.get(id);
   if (!row) return;
   const behavior = reduced.matches ? 'instant' : 'smooth';
-  if (list.scrollHeight <= list.clientHeight) row.scrollIntoView({ block: 'nearest', behavior });
+  if (matchMedia('(max-width: 899px)').matches && $('detail-edit').offsetWidth) {
+    $('detail-edit').scrollIntoView({ block: 'nearest', behavior });
+  } else if (list.scrollHeight <= list.clientHeight) row.scrollIntoView({ block: 'nearest', behavior });
   else {
     const bounds = list.getBoundingClientRect(), item = row.getBoundingClientRect();
     const delta = item.top < bounds.top ? item.top - bounds.top : Math.max(0, item.bottom - bounds.bottom);
     list.scrollBy({ top: delta, behavior });
   }
+});
+const workbench = setupWorkbench(ruler, {
+  add: quickAdd, edit: openComposer, remove: removeStop, report: text => message('result', text),
 });
 const preferredHaptics = loadHaptics(storage);
 setRulerHaptics(preferredHaptics);
@@ -76,12 +83,12 @@ for (const [index, theme] of themes.entries()) {
   const button = document.createElement('button'); button.type = 'button'; button.className = 'theme-choice';
   button.dataset.themeID = theme.id; button.setAttribute('role', 'radio');
   button.setAttribute('aria-label', `${theme.title}，${theme.caption}`);
-  button.innerHTML = `<span class="theme-preview" data-theme="${theme.id}" aria-hidden="true"><span class="mini-brand">KAIROS <i>${'ABCDE'[index]}</i></span><span class="mini-title">${theme.id === 'journal' ? '补给路书' : '骑行补给'}</span><span class="mini-landscape"></span><span class="mini-ruler"></span><span class="mini-stop">${fuelArtwork('water')}<strong>25.0<small>喝水</small></strong></span><span class="mini-stop">${fuelArtwork('gel')}<strong>45.0<small>吃胶</small></strong></span><span class="mini-action"></span></span><span class="theme-choice-title">${theme.title}<span class="theme-check" aria-hidden="true">✓</span></span>`;
+  button.innerHTML = `<span class="theme-preview" data-theme="${theme.id}" aria-hidden="true"></span><span class="theme-choice-title">${theme.title}<span class="theme-check" aria-hidden="true">✓</span></span><span class="theme-caption">${theme.caption}</span>`;
   button.addEventListener('click', () => { chooseTheme(theme.id); $('theme-dialog').close(); });
   button.addEventListener('keydown', event => {
     let next;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % themes.length;
-    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index + themes.length - 1) % themes.length;
+    const delta = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 3, ArrowUp: -3 };
+    if (Object.hasOwn(delta, event.key)) next = (index + delta[event.key] + themes.length) % themes.length;
     else if (event.key === 'Home') next = 0;
     else if (event.key === 'End') next = themes.length - 1;
     else return;
@@ -93,7 +100,8 @@ function renderTheme() {
   const theme = themes.find(theme => theme.id === themeID);
   document.documentElement.dataset.theme = themeID;
   $('theme-name').textContent = theme.title;
-  $('theme').setAttribute('aria-label', `更换皮肤，当前${theme.title}`);
+  $('theme').setAttribute('aria-label', `切换骑行视图，当前${theme.title}`);
+  workbench.setTheme(themeID);
   document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim();
   for (const button of $('theme-options').children) {
     const selected = button.dataset.themeID === themeID;
@@ -125,12 +133,14 @@ function updateSelection() {
   const gel = stop?.kind === 'gel' ? activeEntry(library)?.gel : null;
   $('detail-index').textContent = stop ? `${String(index + 1).padStart(2, '0')} / ${String(stops.length).padStart(2, '0')}` : '';
   $('detail-type').textContent = stop ? { water: 'WATER', gel: 'ENERGY GEL', custom: 'CUSTOM' }[stop.kind] : '';
+  $('detail-art').parentElement.dataset.kind = stop?.kind ?? '';
   $('detail-art').innerHTML = stop ? fuelArtwork(stop.kind) : '';
   $('detail-distance').textContent = stop ? distanceLabel(stop.distanceMeters) : '';
   $('detail-name').textContent = stop ? (gel?.name ?? displayName(stop)) : '尚无补给点';
   $('detail-reminder').textContent = stop?.reminder ?? '';
   $('detail-prompt').hidden = !stop;
   $('detail-edit').hidden = !stop;
+  if (stop) $('detail-edit').setAttribute('aria-label', `编辑补给点，${distanceLabel(stop.distanceMeters)} ${stop.reminder}`);
   $('detail-art').parentElement.hidden = !stop;
 }
 $('detail-edit').addEventListener('click', () => { if (selectedID) openComposer(selectedID); });
@@ -213,7 +223,7 @@ function renderRows(eventID) {
   updateSelection();
 }
 let homeRendered = false;
-function render(eventID) {
+function render(eventID, sameCourse = false) {
   homeRendered = true;
   const current = activeEntry(library);
   $('plan-name').textContent = current?.name ?? '';
@@ -232,11 +242,12 @@ function render(eventID) {
     const changed = eventID && plan.stops.find(stop => stop.id === eventID);
     if (changed) ruler.layout(changed.distanceMeters);
   } else ruler.haptics.stop();
+  workbench.update(current, sameCourse);
   prepare();
 }
 function apply(next, eventID) {
   library = updatePlan(library, next); plan = activeEntry(library).plan;
-  message('result'); persist(); render(eventID);
+  message('result'); persist(); render(eventID, true);
 }
 function prepare() {
   prepared = null; $('share').disabled = true; $('download').disabled = true;
@@ -255,23 +266,46 @@ function prepare() {
     $('support').textContent = '安排补给后即可导入训练。'; $('support').hidden = false;
   }
 }
-async function removeStop(id) {
+function rememberStop(stop, removed) {
+  undoStop = { stop, removed }; removedPlan = null;
+  $('undo-message').textContent = `已${removed ? '移除' : '添加'}${displayName(stop)} · ${distanceLabel(stop.distanceMeters)}`;
+  $('undo-bar').hidden = false;
+}
+function insertStop(stop, progress = 0) {
+  const next = saveStop(plan, stop);
+  apply(next, stop.id); rememberStop(stop, false);
+  workbench.animate(stop, false, progress);
+}
+function quickAdd(kind, distanceMeters, progress) {
+  if (!plan || sharing || removing.size) return false;
+  try {
+    insertStop({ id: newID(), kind, distanceMeters, name: '', reminder: kinds[kind].reminder }, progress);
+    return true;
+  } catch (error) { message('result', error.message); return false; }
+}
+async function removeStop(id, fromStage = false, progress = 0) {
   if (sharing || removing.size) return;
   const stop = plan.stops.find(item => item.id === id);
   if (!stop) return;
   const row = rows.get(id); removing.add(id); row.inert = true; prepare();
+  if (fromStage) workbench.animate(stop, true, progress);
   // The swipe moves the artwork outside the clipped row. Reveal it before animating.
   closeSwipes();
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   row.style.scrollMarginBottom = `${document.querySelector('.send-dock').offsetHeight + 16}px`;
-  row.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  if (!fromStage) {
+    // The composer has released its scroll lock. Keep a visible worktop in
+    // place, otherwise reveal the list item underneath the overlay.
+    const inline = workbench.animate(stop, true);
+    if (!inline) row.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }
   await Promise.all(row.querySelector('.stop-content').getAnimations().map(animation => animation.finished.catch(() => {})));
   row.classList.add('removing');
   await new Promise(resolve => setTimeout(resolve, reduced.matches ? 80 : 480));
-  deleted = stop; removedPlan = null; removing.delete(id); closeSwipes();
+  removing.delete(id); closeSwipes();
   if (selectedID === id) selectedID = null;
   apply(validateDraft({ ...plan, stops: plan.stops.filter(item => item.id !== id) }));
-  $('undo-message').textContent = `已移除${displayName(stop)}补给点`; $('undo-bar').hidden = false;
+  rememberStop(stop, true);
 }
 $('undo').addEventListener('click', () => {
   if (sharing || removing.size) return;
@@ -279,15 +313,19 @@ $('undo').addEventListener('click', () => {
     try { changeLibrary(restorePlan(library, removedPlan)); } catch (error) { message('result', error.message); }
     return;
   }
-  if (!deleted || !plan) return;
+  if (!undoStop || !plan) return;
   try {
-    const id = deleted.id; apply(saveStop(plan, deleted), id); deleted = null; $('undo-bar').hidden = true;
+    const { stop, removed } = undoStop;
+    if (removed) apply(saveStop(plan, stop), stop.id);
+    else apply(validateDraft({ ...plan, stops: plan.stops.filter(item => item.id !== stop.id) }));
+    workbench.animate(stop, removed, 0, true);
+    undoStop = null; $('undo-bar').hidden = true;
   } catch (error) { message('result', `暂时无法撤销：${error.message}`); }
 });
 
 
 function openSheet(dialog) {
-  ruler.haptics.stop();
+  workbench.pause(); ruler.haptics.stop();
   const sheetScrollY = showSheet(dialog); updateViewport();
   if (dialog === $('composer') && matchMedia('(max-width: 899px)').matches) {
     const chartBottom = $('ruler').getBoundingClientRect().bottom + sheetScrollY;
@@ -329,12 +367,12 @@ function updateViewport() {
 window.visualViewport?.addEventListener('resize', updateViewport);
 window.visualViewport?.addEventListener('scroll', updateViewport);
 
-function openComposer(id = null) {
+function openComposer(id = null, kind = 'water') {
   if (!plan || sharing || removing.size) return;
   closeSwipes(); editing = id;
   const existing = plan.stops.find(stop => stop.id === id);
   if (existing) { selectedID = id; ruler.layout(existing.distanceMeters); updateSelection(); }
-  draft = existing ? { ...existing } : { id: newID(), distanceMeters: roundedMeters(cursor), kind: 'water', name: '', reminder: '喝水' };
+  draft = existing ? { ...existing } : { id: newID(), distanceMeters: roundedMeters(cursor), kind, name: '', reminder: kinds[kind].reminder };
   reminderWasEdited = !!existing;
   $('stop-reminder').value = draft.reminder; $('stop-name').value = draft.name;
   $('edit-position').hidden = !existing; $('delete-stop').hidden = !existing;
@@ -382,7 +420,12 @@ $('stop-unit').addEventListener('change', () => {
 });
 $('fuel-form').addEventListener('submit', event => {
   event.preventDefault(); const stop = validateComposer(); if (!stop) return;
-  $('composer').close(); apply(saveStop(plan, stop), stop.id);
+  $('composer').close();
+  if (!editing) insertStop(stop);
+  else {
+    if (undoStop?.stop.id === editing) { undoStop = null; $('undo-bar').hidden = true; }
+    apply(saveStop(plan, stop), stop.id);
+  }
 });
 $('delete-stop').addEventListener('click', () => { const id = editing; $('composer').close(); removeStop(id); });
 $('add').addEventListener('click', () => openComposer());
@@ -416,7 +459,9 @@ $('help').addEventListener('click', () => { accountMenu.hidePopover(); openSheet
 $('theme').addEventListener('click', () => {
   if (sharing || removing.size) return;
   openSheet($('theme-dialog'));
-  $('theme-options').querySelector('[aria-checked="true"]').focus({ preventScroll: true });
+  const choice = $('theme-options').querySelector('[aria-checked="true"]');
+  choice.focus({ preventScroll: true });
+  choice.scrollIntoView({ block: 'nearest' });
 });
 $('replace-draft').hidden = writable;
 $('replace-draft').addEventListener('click', () => { writable = true; persist(); $('replace-draft').hidden = true; });
@@ -428,7 +473,7 @@ function changeLibrary(next, requireSave = false) {
   const warning = writable ? storeLibrary(storage, next) : storageNotice;
   if (requireSave && warning) throw new Error('浏览器未能保存新计划，请检查可用存储后重试。原计划保持不变。');
   library = next; plan = activeEntry(library)?.plan ?? null;
-  deleted = null; removedPlan = null; selectedID = null;
+  undoStop = null; removedPlan = null; selectedID = null;
   $('undo-bar').hidden = true; closeSwipes(); message('result'); reportStorage(warning); render();
 }
 const calendar = new PlanCalendar($('plan-calendar'), value => {
