@@ -1,72 +1,71 @@
-# Kairos
+# Kairos · 骑行补给
 
-出发前安排好补给，骑行时交给手表。
+**出发前安排好补给，骑行时交给手表。**
 
-Kairos 是一个骑行补给计划网页。出发前安排什么时候喝水、吃胶或补充其他食物，下载训练文件，在 Apple“健身”中添加到手表。骑行时用 Apple Watch 自带的“体能训练”记录运动、呈现里程提醒。
+用 Kairos 安排沿途喝水、吃胶和其他补给。把计划导入 Apple Watch 后，打开手表自带的「体能训练」，就能在记录骑行的同时按里程接收提醒。
 
-**[打开 Kairos](https://kairos-2rm.pages.dev/)** · 无需注册，也无需安装 Kairos 手机或手表 App、申请 Apple 开发者账号。
+**[打开 Kairos](https://kairos-2rm.pages.dev/)** · [补给计算器](https://kairos-2rm.pages.dev/calculator) · 无需注册或安装 Kairos App
 
-## 看看 Kairos
+[![骑行预演中，码表显示海拔 498 米，路牌在 31.6 公里处提示「爬坡前吃胶」](docs/assets/screenshots/rides/ride-wide.webp)](https://kairos-2rm.pages.dev/)
 
-安排沿途补给，快速添加一站，按日期回看计划。
+## 把第一份计划带上手表
+
+1. **确定全程。** 首次打开可以直接编辑 75 公里的示例计划。想从空白开始，点计划名旁的铅笔，依次选「新建」「手动填写」，设置日期和全程。手动编排无需路书。
+2. **标出补给点。** 拖动距离尺，点「＋补给」填写手表提示。试用示例时，点「沿途补给」里 31.6 公里的能量胶，把「吃胶」改成「爬坡前吃胶」。修改或删除一站，其他站的里程保持不变。
+3. **下载并导入。** 在 iPhone 上用 Safari 点「下载训练」，从下载列表打开 `.workout` 文件，在「健身」中添加到手表。出发时，在手表的「体能训练」中核对计划并开始骑行。
+
+水和能量胶有默认提示，其他食物可以自定义名称和提醒。里程可用米或公里输入。想在出发时收到提醒，就在 **0 公里** 加一站。过了最后一站还能继续骑。
+
+## 一份计划，九种骑行视图
+
+点右上角的调色板切换视图，当前里程和补给安排都会保留。试着在沙盘上点一站，再切到骑行预演，看看提醒怎样变成路边的指示牌。
 
 <table>
   <tr>
-    <th>计划总览</th>
-    <th>选择骑行日期</th>
-    <th>设置全程</th>
+    <td align="center" width="33%"><img src="docs/assets/screenshots/rides/ride.webp" width="280" alt="一体把前的路牌显示第 2 站，31.6 公里爬坡前吃胶"><br><strong>骑行预演</strong><br>路牌提醒</td>
+    <td align="center" width="33%"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/screenshots/rides/water.webp"><img src="docs/assets/screenshots/rides/pit.webp" width="280" alt="装车台依次演示装水、倒水、封胶和撕胶，口袋里的补给随操作增减"></picture><br><strong>装车台</strong><br>装水撕胶</td>
+    <td align="center" width="33%"><img src="docs/assets/screenshots/rides/atlas.webp" width="280" alt="一条荧光色路线穿过立体山脊，沿途标出水壶和能量胶"><br><strong>云上沙盘</strong><br>旋转选点</td>
   </tr>
   <tr>
-    <td><img src="docs/assets/screenshots/web-plan-entry-home.jpg" width="250" alt="标题旁铅笔编辑当前计划，右上角历史按钮位于皮肤和帮助之间"></td>
-    <td><img src="docs/assets/screenshots/web-unified-calendar.jpg" width="250" alt="计划面板内选择骑行日期，月历和保存按钮完整同屏"></td>
-    <td><img src="docs/assets/screenshots/web-unified-wheel.jpg" width="250" alt="每格一公里的全程滚轮，可切换为直接输入"></td>
+    <td align="center" width="33%"><img src="docs/assets/screenshots/rides/trail.webp" width="280" alt="骑手沿海拔曲线前行，远处是晨光下的山林"><br><strong>沿途</strong><br>晨光夕照</td>
+    <td align="center" width="33%"><img src="docs/assets/screenshots/rides/rhythm.webp" width="280" alt="深色海拔图上的水壶和能量胶随里程排列"><br><strong>节奏</strong><br>立体曲线</td>
+    <td align="center" width="33%"><img src="docs/assets/screenshots/rides/journal.webp" width="280" alt="纸质等高线地图上依次标出五站，第二站被圈出"><br><strong>路书</strong><br>局部放大</td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="docs/assets/screenshots/rides/pocket.webp" width="280" alt="两只水壶之间展开一支能量胶，标签显示当前提醒"><br><strong>口袋补给</strong><br>拨动换站</td>
+    <td align="center" width="33%"><img src="docs/assets/screenshots/rides/precision.webp" width="280" alt="里程旋钮中央显示调整步长，两侧是加减按钮"><br><strong>精密刻度</strong><br>旋钮微调</td>
+    <td align="center" width="33%"><img src="docs/assets/screenshots/rides/score.webp" width="280" alt="磁带机下方用不同颜色的按键标出水和能量胶"><br><strong>里程乐谱</strong><br>按站回放</td>
   </tr>
 </table>
 
-*图中为示例计划。*
+在**装车台**选一个空位，上滑水壶装水，下滑能量胶封口。要移除一站，下滑水壶倒水，或向右撕开能量胶。松手前拖回原位可以取消，松手后可以撤销最近一次操作。每个动作也都有对应的按钮。
 
-## 安排这一趟的补给
+**云上沙盘**和**骑行预演**共用下方带坐标的海拔尺，支持选点、缩放和全览。图中使用示例路线和补给。手表按实际骑行的累计距离提醒，绕路可能改变收到提醒的地点。
 
-- **先定这趟骑多远**：设置计划距离，再手动安排每个补给点的距出发里程与提醒内容，包括 0 公里的出发补给。
-- **从路书开始**：可选连接自己的 iGPSPORT 中国站账号，使用密码或 App 扫码登录，搜索路书并预览路线走向、距离和爬升，缩放、拖动海拔图查看沿途起伏，确认后用于当前计划。也可继续手动设置全程。
-- **自己决定每一站**：添加、修改或删除一个点，其他补给点保持原位。
-- **看清沿途安排**：通过可缩放、左右浏览的距离尺查看整份计划，已有补给标在尺上。
-- **补给不止水和胶**：水默认提醒“喝水”，能量胶默认提醒“吃胶”；也可以自定义补给名称与提醒内容。
-- **九种骑行视图共用同一份计划**，可随时切换沿途、节奏、路书、口袋补给和精密刻度。还可以在装车台整理水和胶，在云上沙盘旋转选点，用骑行预演或里程乐谱回放提醒。
-- **打开就能继续**：计划和外观偏好保存在本机，无需注册账号。
-- **每一趟都有名字**：创建多份计划、命名、选择骑行日期，随时切换；复制一份再调整，原计划保持不变。
-- **回看导出时的安排**：按骑行日期查看历史版本，再用旧版本新建计划。删除当前计划仍保留导出历史，也可撤销最近一次删除。
+## 用路线自动生成补给
 
-例如，计划骑行 100 公里，沿途可以这样安排：
+先在「个人档案」填写体重和功能阈值功率（FTP），在「我的能量胶」里记下每支的碳水含量。点计划名，选择有海拔数据的路书和本次能量胶，再点「自动生成」。
 
-| 距出发里程 | 到点提醒 |
-| --- | --- |
-| 25 公里 | 吃第一包胶 |
-| 45 公里 | 喝水 |
-| 70 公里 | 吃第二包胶 |
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/assets/screenshots/rides/methods.webp" width="280" alt="计划面板选中山林环线和柑橘能量胶，提供手动填写与自动生成两种方式"><br><strong>选择路线</strong></td>
+    <td align="center" width="33%"><img src="docs/assets/screenshots/rides/generator.webp" width="280" alt="选择耐力强度后显示预计移动用时和每小时碳水目标"><br><strong>调整强度</strong></td>
+    <td align="center" width="33%"><img src="docs/assets/screenshots/rides/preview.webp" width="280" alt="在海拔图和补给清单中核对里程，再保存为新计划"><br><strong>预览补给</strong></td>
+  </tr>
+</table>
 
-删除 45 公里的补给点，70 公里的提醒仍在原位。距离可用米或公里输入。
+没有路书也可以打开[补给计算器](https://kairos-2rm.pages.dev/calculator)，分段填写距离和坡度，试算移动用时、速度和补给点。试算时可以手填每支碳水含量。选好自己的能量胶，核对预览后点「保存为新计划」，原计划保持不变。
 
-最后一个补给点之后，仍可继续骑行，由你决定何时结束运动。
+## 计划库与本机数据
 
-## 从计划到出发
+- 在**计划库**里可以切换、复制或删除计划。点右上角的历史图标，可以把导出过的版本另存为新计划。删除计划后，导出历史仍保留。
+- 计划、档案和视图偏好只保存在**当前浏览器**。换设备、换浏览器或清除网站数据后，不会自动恢复。
+- 需要路书时，可用密码或 App 扫码连接 **iGPSPORT 中国站**。密码直接发给 iGPSPORT，浏览器保存连接令牌，可在「路线库」中断开。
 
-1. 用 iPhone Safari 打开 Kairos，点首页的计划标题，统一设置名称、日期和全程。公里滚轮每格 1 km，也可直接输入。回到首页拨动补给尺选位置，点“＋补给”填写内容，核对沿途安排。
-2. 点击“下载训练”，从 Safari 下载列表打开训练文件，在“健身”中核对并添加到手表。也可在人像菜单的“设置与说明”中选择系统分享。
-3. 在手表的“体能训练”中确认这份计划，再手动开始骑行。
+## 导入与兼容性
 
-可以通过 Safari 的“添加到主屏幕”保留入口。部分 iOS 主屏幕模式打开训练后可能停留在文件预览；遇到这种情况可退出后重新打开 Kairos，或改用 Safari。
+- 计划日期仅用于本机整理，不会自动排程。导出历史只记录下载请求或系统分享，网页无法确认手表是否收到训练。修改后请重新导入并在手表上核对。
+- 浏览器支持系统分享时，也可以点右上角的人像，在「设置与说明」里选「通过系统分享导入」。从主屏幕打开后若停在文件预览，可返回 Safari 下载。
+- 训练导入需要支持训练文件的 iPhone 和 Apple Watch。安卓浏览器可以编排计划，暂不支持导入华为手表。
 
-点标题旁的铅笔编辑当前计划，面板里的“新建”和“计划库”用于管理多份骑行安排；右上角的历史按钮可直接查看导出历史。日期用于本机整理，不代表系统训练已排程到该日期。相同版本再次导出更新最近时间，修改后的版本另行保留。历史只记录下载请求或交给系统分享，网页无法查询或删除手表计划，也无法确认导入或运动完成。修改后需要重新下载、导入，并在手表核对。
-
-## 使用条件与当前状态
-
-Apple Watch 导入流程面向支持训练文件的 iPhone 与 watchOS 版本；当前体验以用户实际验证的设备组合为准。安卓浏览器可用于编排计划，尚不支持将其导入华为等手表。
-
-路书连接为可选功能。账号密码直接发送至 iGPSPORT，Kairos 不保存密码；连接令牌保存在当前浏览器，可在路线库中断开。扫码需要 iGPSPORT App；同机扫码方式以 App 实际支持为准。
-
-计划和外观仅保存在当前浏览器。清理浏览器数据、换浏览器或换设备后不会自动恢复。
-
-补给提醒依据实际骑行累计距离，绕路或定位误差可能改变提醒地点；它不代表你已经完成补给。
-
-Kairos 当前处于早期版本，骑行提醒闭环已由用户验收；具体设备上的文字、声音与触感仍以系统实际表现为准。
+[界面设计](docs/design.md) · [补给模型](docs/fueling-model.md) · [Web 开发与验证](docs/web-file-sharing.md) · [部署说明](docs/cloudflare-pages.md)
