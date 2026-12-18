@@ -33,10 +33,10 @@ test('both pages restore the saved palette and toolbar color before rendering th
   }
 });
 
-test('all five original skins persist independently of the riding plan', () => {
+test('original skins and new scenes persist independently of the riding plan', () => {
   const values = new Map([[draftKey, 'existing plan']]);
   const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
-  assert.deepEqual(themes.map(theme => theme.id), ['trail', 'rhythm', 'journal', 'pocket', 'precision']);
+  assert.deepEqual(themes.map(theme => theme.id), ['trail', 'rhythm', 'journal', 'pocket', 'precision', 'pit', 'atlas', 'ride', 'score']);
   for (const theme of themes) {
     assert.equal(storeTheme(storage, theme.id), '');
     assert.equal(loadTheme(storage), theme.id);

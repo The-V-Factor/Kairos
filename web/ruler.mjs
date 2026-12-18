@@ -45,6 +45,7 @@ export class DistanceRuler {
     this.scroll.addEventListener('scroll', () => {
       // Browsers may quantize scrollLeft to pixels; do not shift an exact programmatic position.
       if (Math.abs(this.scroll.scrollLeft - this.appliedOffset) < .01) return;
+      this.transition = null;
       const previous = this.cursor;
       const end = this.scroll.scrollWidth - this.scroll.clientWidth;
       this.cursor = this.scroll.scrollLeft >= end - .5 ? this.total : this.clamp(this.scroll.scrollLeft / this.scale);
@@ -107,13 +108,14 @@ export class DistanceRuler {
   }
   update(plan, profile = null) {
     this.haptics.stop();
+    this.transition = null;
     this.profile = profile; this.domain = terrainDomain(profile);
     this.root.classList.toggle('has-terrain', !!profile);
     const changed = this.total !== plan.totalDistanceMeters;
     const first = !this.total;
     this.total = plan.totalDistanceMeters;
     this.points = plan.stops;
-    if (changed) { this.zoom = 1; this.transition = null; }
+    if (changed) this.zoom = 1;
     this.layout(first ? this.total / 2 : this.cursor);
   }
   layout(cursor) {
@@ -137,14 +139,19 @@ export class DistanceRuler {
   }
   move(value) {
     this.haptics.stop();
+    // Smooth native scroll rounds the final pixel, which can select a different
+    // kilometre on a long course. Interpolate the distance like a zoom instead.
     this.transition = null;
-    this.scroll.scrollTo({ left: this.clamp(value) * this.scale, behavior: this.reduced.matches ? 'instant' : 'smooth' });
+    const cursor = this.clamp(value);
+    if (this.reduced.matches) { this.layout(cursor); return; }
+    this.transition = { from: this.zoom, to: this.zoom, origin: this.cursor, cursor, start: performance.now() };
+    this.frame();
   }
   changeZoom(factor) {
     this.haptics.stop();
     const destination = Math.min(64, Math.max(1, this.zoom * factor));
     if (this.reduced.matches) { this.zoom = destination; this.layout(this.cursor); return; }
-    this.transition = { from: this.zoom, to: destination, cursor: this.cursor, start: performance.now() };
+    this.transition = { from: this.zoom, to: destination, origin: this.cursor, cursor: this.cursor, start: performance.now() };
     this.frame();
   }
   fit() { this.haptics.stop(); this.transition = null; this.zoom = 1; this.layout(this.total / 2); }
@@ -153,9 +160,11 @@ export class DistanceRuler {
     this.frameID = requestAnimationFrame(now => {
       this.frameID = null;
       if (this.transition) {
-        const progress = Math.min(1, (now - this.transition.start) / 260);
-        this.zoom = this.transition.from + (this.transition.to - this.transition.from) * (1 - (1 - progress) ** 3);
-        this.layout(this.transition.cursor);
+        const { start, from, to, origin, cursor } = this.transition;
+        const progress = Math.max(0, Math.min(1, (now - start) / 260));
+        const remaining = (1 - progress) ** 3;
+        this.zoom = to + (from - to) * remaining;
+        this.layout(cursor + (origin - cursor) * remaining);
         if (progress === 1) this.transition = null;
       }
       this.wave += (this.targetWave - this.wave) * .22;
@@ -180,6 +189,7 @@ export class DistanceRuler {
     const end = Math.min(Math.ceil(this.total / step), Math.ceil((this.cursor + middle / scale) / step));
     const endpoint = xAt(this.total), separateEnd = Math.abs(this.total / major - Math.round(this.total / major)) > 1e-8;
     const elements = [], labels = [];
+    let terrainPoints = [];
     const label = (meters, x, isEnd = false) => {
       const km = major >= 1000;
       const text = `${Number((meters / (km ? 1000 : 1)).toFixed(isEnd ? 1 : 0))} ${km ? 'km' : 'm'}`;
@@ -193,6 +203,7 @@ export class DistanceRuler {
       }
       const from = Math.max(0, this.cursor - middle / scale), to = Math.min(this.total, this.cursor + middle / scale);
       const points = visibleTerrain(this.profile, from, to, [...this.points.map(p => p.distanceMeters), this.cursor]);
+      if (this.onDraw) terrainPoints = points.map(p => [xAt(p.distanceMeters), yAt(p.elevationMeters)]);
       if (points.length) {
         const line = points.map(p => `${xAt(p.distanceMeters)},${yAt(p.elevationMeters)}`).join(' ');
         const id = this.profileID;
@@ -253,6 +264,7 @@ export class DistanceRuler {
         else { this.move(point.distanceMeters); this.onSelect(point.id); }
       };
     }
+    this.onDraw?.({ terrainPoints, baseline, bottom, anchorY });
     for (const [key, button] of this.markerNodes) if (!retained.has(key)) { button.remove(); this.markerNodes.delete(key); }
   }
 }

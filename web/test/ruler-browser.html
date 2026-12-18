@@ -16,8 +16,10 @@ document.getElementById('run').onclick=async()=>{let n=0;output.textContent='运
  ruler.update(plan,profile);other.update(plan,profile);await wait(50);ok(root.querySelector('.ruler-cluster-count')?.textContent==='2','相邻点位聚合，端点仍独立');
  const zoom=ruler.zoom;root.querySelector('.cluster').click();await wait(400);ok(ruler.zoom>zoom,'点击聚合放大展开');
  ruler.zoom=64;ruler.layout(3025);ok(!root.querySelector('.cluster')&&root.querySelectorAll('.ruler-marker').length===2,'放大后相邻点恢复独立标识');
- root.querySelector('[data-distance="3000"].ruler-marker').click();await wait(400);ok(selected==='one'&&Math.abs(ruler.cursor-3000)<=1/ruler.scale,'补给定位只选择对应点');
+ root.querySelector('[data-distance="3000"].ruler-marker').click();await wait(400);ok(selected==='one'&&ruler.cursor===3000,'补给定位只选择对应点');
  const stable=root.querySelector('[data-distance="3000"].ruler-marker');ruler.update({...plan,stops:[plan.stops[0],plan.stops[1],{...plan.stops[2],reminder:'另一支胶'},plan.stops[3]]},profile);ok(root.querySelector('[data-distance="3000"].ruler-marker')===stable,'修改其他点保留现有补给节点');
+ ruler.update({totalDistanceMeters:75000,stops:[stop('water',14500)]});ruler.layout(37500);
+ root.querySelector('.ruler-marker').click();await wait(400);ok(ruler.cursor===14500&&selected==='water','全览点选保留精确里程，不因整数像素偏移一格');
  ruler.update({totalDistanceMeters:20000,stops:[stop('past',15000)]},profile);ruler.layout(15000);ok(root.querySelector('output small').textContent.endsWith('海拔 —')&&root.querySelector('.ruler-uncovered'),'计划超出路书后显示未知海拔，不拉伸山形');
  ruler.zoom=1;ruler.layout(20000);ok([...root.querySelectorAll('svg text')].some(e=>e.textContent==='20 km'),'非路线终点仍保留计划尾段公里标注');
  ruler.layout(1234);ok(root.querySelector('output strong').textContent==='1.2 km','读数最多一位小数');

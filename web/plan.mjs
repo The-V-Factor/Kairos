@@ -27,7 +27,8 @@ export function parseDistance(text, unit) {
 
 // Empty drafts are editable; exporting still requires at least one stop.
 export function validateDraft(input) {
-  if (!input || !Array.isArray(input.stops) || input.stops.length > 100) throw new Error('计划格式无效。');
+  if (!input || !Array.isArray(input.stops)) throw new Error('计划格式无效。');
+  if (input.stops.length > 100) throw new Error('一份计划最多可添加 100 个补给点。');
   const plan = validatePlan({ ...input, stops: input.stops.length ? input.stops : [{ distanceMeters: 0, reminder: '草稿' }] });
   const ids = new Set();
   const stops = input.stops.map(stop => {

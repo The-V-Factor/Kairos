@@ -1,10 +1,14 @@
 export const themeKey = 'kairos.web.theme.v1';
 export const themes = [
-  { id: 'trail', title: '沿途', caption: '暖纸、森林绿与柔和卡片' },
-  { id: 'rhythm', title: '节奏', caption: '深色仪表与鲜明运动刻度' },
-  { id: 'journal', title: '路书', caption: '蓝色墨迹与路书排版' },
-  { id: 'pocket', title: '口袋补给', caption: '明亮色块与补给物件' },
-  { id: 'precision', title: '精密刻度', caption: '浅色仪器与精确对齐' },
+  { id: 'trail', title: '沿途', caption: '骑行剪影与晨昏山林' },
+  { id: 'rhythm', title: '节奏', caption: '流光刻度与立体等高线' },
+  { id: 'journal', title: '路书', caption: '纸上路线与局部放大' },
+  { id: 'pocket', title: '口袋补给', caption: '拨动包装选一站' },
+  { id: 'precision', title: '精密刻度', caption: '用双速旋钮选里程' },
+  { id: 'pit', title: '装车台', caption: '装水、封胶，整理骑行口袋' },
+  { id: 'atlas', title: '云上沙盘', caption: '旋转立体路线选点' },
+  { id: 'ride', title: '骑行预演', caption: '从车把上预演沿途提醒' },
+  { id: 'score', title: '里程乐谱', caption: '用磁带回放补给节奏' },
 ];
 
 export function loadTheme(storage) {
@@ -15,7 +19,7 @@ export function loadTheme(storage) {
 }
 
 export function storeTheme(storage, id) {
-  if (!themes.some(theme => theme.id === id)) return '无法识别这套皮肤。';
+  if (!themes.some(theme => theme.id === id)) return '无法识别这个骑行视图。';
   try { storage.setItem(themeKey, id); return ''; }
-  catch { return '皮肤已切换，但未能保存到本机。'; }
+  catch { return '视图已切换，但未能保存到本机。'; }
 }
