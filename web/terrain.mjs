@@ -1,4 +1,5 @@
 import { majorInterval } from './plan.mjs';
+import { roundedMeters } from './workout.mjs';
 
 // A profile describes cumulative route distance, never cumulative ascent.
 export function validateTerrain(value) {
@@ -23,13 +24,18 @@ function unique(points) {
   }
   return result;
 }
-export function routeTerrain(route) {
+// A route imported as 74.98 km is displayed as 75.0 km. Only absorb
+// the plan's rounding, never stretch a deliberately shorter GPS track.
+export function routeExtent(route, total) {
+  return roundedMeters(route.distanceMeters) === total ? total : route.distanceMeters;
+}
+export function routeTerrain(route, total) {
   if (!route || route.points.length < 2 || route.points.some(p => !Number.isFinite(p.elevationMeters) || Math.abs(p.elevationMeters) > 20000)) return null;
   const length = route.points.at(-1).distanceMeters;
   if (!(length > 0)) return null;
-  // Provider distance and GPS geometry can differ; normalize to the route, not the plan.
-  return validateTerrain({ version: 1, source: 'route', distanceMeters: route.distanceMeters,
-    points: unique(route.points.map(p => ({ distanceMeters: p.distanceMeters / length * route.distanceMeters, elevationMeters: p.elevationMeters }))) });
+  const distanceMeters = routeExtent(route, total);
+  return validateTerrain({ version: 1, source: 'route', distanceMeters,
+    points: unique(route.points.map(p => ({ distanceMeters: p.distanceMeters / length * distanceMeters, elevationMeters: p.elevationMeters }))) });
 }
 export function rideTerrain(ride, route = null) {
   if (route) return routeTerrain(route);
@@ -37,7 +43,7 @@ export function rideTerrain(ride, route = null) {
     points: unique(ride.segments.flatMap(s => [{ distanceMeters: s.startMeters, elevationMeters: s.startElevation },
       { distanceMeters: s.endMeters, elevationMeters: s.endElevation }])) });
 }
-export function entryTerrain(entry) { return entry?.route ? routeTerrain(entry.route) : entry?.terrain ?? null; }
+export function entryTerrain(entry) { return entry?.route ? routeTerrain(entry.route, entry.plan?.totalDistanceMeters) : entry?.terrain ?? null; }
 function indexAt(points, distance) {
   let low = 0, high = points.length - 1;
   while (low < high) {

@@ -4,11 +4,22 @@ import { elevationAt } from '../terrain.mjs';
 import { kinds } from '../plan.mjs';
 import { icon, fuelArtwork } from '../artwork.mjs';
 import { stationColor, playback, sliderKeys, altitude, transport } from './controls.mjs';
-import { routePath, pointAt, nearestPoint, projector, sectionGrade } from './course.mjs';
+import { routePath, pointAt, nearestPoint, panOffset, routeCamera, sectionGrade } from './course.mjs';
 import { surface, peaks } from './relief.mjs';
 import { plotRoute, profilePlot } from './atlas-plot.mjs';
+import { routeEnds } from './route-ends.mjs';
 
-const initial = { spin: -1.158, pitch: 0.923, zoom: 1 };
+const initial = { spin: -1.158, pitch: 0.923, zoom: 1, x: 0, y: 0, profileX: 0 };
+
+function magnify(view, factor) {
+  const zoom = clamp(view.zoom * factor, 1, 3.4);
+  return {
+    zoom,
+    x: panOffset(view.x, zoom),
+    y: panOffset(view.y, zoom),
+    profileX: panOffset(view.profileX, zoom),
+  };
+}
 const svg = (path) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 
 function showStations(s) {
@@ -82,6 +93,7 @@ export function reliefMap(s) {
     event = find('.atlas-event');
   const metrics = root.querySelectorAll('.atlas-metrics > div'),
     primary = find('.stage-add');
+  const paintEnds = routeEnds(s, map);
   const { vertices, length, real } = routePath(s.entry);
   const model = vertices.map(([x, z]) => [x, z, peaks(x, z) + 0.011]);
   const renderPlay = transport(s, '播放', '沿骑行方向播放');
@@ -97,7 +109,8 @@ export function reliefMap(s) {
   const bearing = () => view.spin + (wide.matches ? 0.89 : 0);
   let profile = false,
     mix = 0,
-    view = { ...initial, focus: s.at },
+    view = { ...initial },
+    lastAt = s.at,
     goal = null,
     morph = null;
   sliderKeys(map, s);
@@ -161,18 +174,38 @@ export function reliefMap(s) {
       'aria-valuetext',
       [distance, altitude(s.profile, at), stop?.reminder].filter(Boolean).join('，'),
     );
-    if (!gesture && view.zoom > 1 && plot) {
-      const p = pointAt(points, length, at);
-      const outside = profile
-        ? at < plot.from || at > plot.to
-        : p && (p[0] < 23 || p[0] > map.clientWidth - 23 || p[1] < 24 || p[1] > map.clientHeight - 23);
-      if (outside && !goal) aim({ focus: at });
-    }
+    if (lastAt !== at && !gesture && !goal && view.zoom > 1 && plot) reveal(at);
+    lastAt = at;
     status();
+  }
+
+  // Explicit station navigation or playback may take us outside the window.
+  // Zooming alone never follows the cursor.
+  function reveal(at) {
+    if (profile) {
+      if (at < plot.from || at > plot.to) aim({ profileX: panOffset(0.5 - at / s.total, view.zoom) });
+      return;
+    }
+    const point = pointAt(points, length, at);
+    if (!point) return;
+    const [x, y] = point,
+      w = map.clientWidth,
+      h = map.clientHeight;
+    if (x < 23 || x > w - 23 || y < 24 || y > h - 23) {
+      aim({
+        x: panOffset(view.x + (0.5 - x / w) / view.zoom, view.zoom),
+        y: panOffset(view.y + (0.5 - y / h) / view.zoom, view.zoom),
+      });
+    }
   }
 
   function status() {
     const zoom = goal?.to.zoom ?? view.zoom;
+    const prompt = profile ? '海拔剖面，拖动曲线选里程' : '沙盘，点路线选里程';
+    map.setAttribute(
+      'aria-label',
+      prompt + (zoom > 1 ? '，拖动空白处平移' : profile ? '' : '，拖动空白处旋转'),
+    );
     const changed =
       zoom > 1 ||
       abs(Math.sin((view.spin - initial.spin) / 2)) > 0.015 ||
@@ -190,7 +223,6 @@ export function reliefMap(s) {
         ? '模拟海拔 · m'
         : '路书海拔 · m';
     const beyond = profile ? s.profile && s.at > s.profile.distanceMeters : s.at > length;
-    find('.atlas-tip').hidden = zoom > 1;
     find('.map-note').textContent = beyond
       ? profile
         ? '超出海拔范围'
@@ -200,9 +232,11 @@ export function reliefMap(s) {
         : terrain;
     find('.atlas-tip').textContent = s.playing
       ? '沿骑行方向播放'
-      : profile
-        ? '左右拖动选里程 · 双指缩放'
-        : '点路线选位 · 拖动旋转 · 双指放大';
+      : zoom > 1
+        ? '拖动空白处平移 · 点路线选位'
+        : profile
+          ? '左右拖动选里程 · 双指缩放'
+          : '点路线选位 · 拖动旋转 · 双指放大';
   }
 
   function aim(changes) {
@@ -212,21 +246,24 @@ export function reliefMap(s) {
   }
   function resize(factor) {
     s.pause();
-    aim({ zoom: clamp((goal?.to.zoom ?? view.zoom) * factor, 1, 3.4), focus: s.at });
+    aim(magnify(goal?.to ?? view, factor));
   }
   function switchView(flat) {
     if (profile === flat) return;
     s.pause();
     profile = flat;
     morph = { start: performance.now(), from: mix };
-    if (view.zoom > 1) aim({ focus: s.at });
+    if (view.zoom > 1 && !goal) {
+      // The map was not drawn while zooming the profile.
+      if (!flat) {
+        const camera = routeCamera(map.clientWidth, map.clientHeight, view, bearing());
+        points = model.map((p) => camera.project(...p));
+      }
+      reveal(s.at);
+    }
     find('[data-map]').setAttribute('aria-pressed', !profile);
     find('[data-profile]').setAttribute('aria-pressed', profile);
     home.setAttribute('aria-label', profile ? '恢复全程剖面' : '恢复全景和初始方向');
-    map.setAttribute(
-      'aria-label',
-      profile ? '海拔剖面，左右拖动选择里程' : '沙盘，点路线选里程，拖动空白处旋转',
-    );
     status();
     s.request();
   }
@@ -238,7 +275,7 @@ export function reliefMap(s) {
   find('[data-out]').onclick = () => resize(1 / 1.62);
   home.onclick = () => {
     s.pause();
-    aim({ ...initial, focus: s.at, spin: initial.spin + TAU * round((view.spin - initial.spin) / TAU) });
+    aim({ ...initial, spin: initial.spin + TAU * round((view.spin - initial.spin) / TAU) });
   };
   primary.onclick = () => s.edit();
   find('.atlas-list').onclick = () => showStations(s);
@@ -263,8 +300,9 @@ export function reliefMap(s) {
       if (nearest.distance < (snap ? 28 : 60)) s.pick(nearest.meters);
     }
   }
-  map.onpointerdown = (e) => {
-    if (e.button !== 0 || morph || !points.length || fingers.size >= 2) return;
+  // A pinch can begin on either flag. Capture both fingers on the same canvas.
+  map.parentElement.onpointerdown = (e) => {
+    if (e.button !== 0 || morph || !points.length || fingers.size >= 2 || home.contains(e.target)) return;
     e.preventDefault();
     s.pause();
     goal = null;
@@ -272,14 +310,18 @@ export function reliefMap(s) {
     const [x, y] = pixel(e);
     fingers.set(e.pointerId, [x, y]);
     if (fingers.size === 2) {
-      gesture = { type: 'pinch', span: max(1, gap()), zoom: view.zoom };
-      if (view.zoom === 1) view.focus = s.at;
+      gesture = { type: 'pinch', span: max(1, gap()), view };
     } else {
-      const pin = hits
-        .filter((p) => abs(p.x - x) <= p.w / 2 && abs(p.y - y) <= p.h / 2)
-        .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
-      const near = nearestPoint(points, length, x, y).distance;
-      gesture = { type: 'pending', x, y, pin, near, spin: view.spin, pitch: view.pitch };
+      const end = e.target.closest('.route-end')?.dataset.end;
+      const pin = end
+        ? { at: end === 'start' ? 0 : s.total }
+        : hits
+            .filter((p) => abs(p.x - x) <= p.w / 2 && abs(p.y - y) <= p.h / 2)
+            .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+      const near = profile
+        ? abs(plot.position(plot.distance(x))[1] - y)
+        : nearestPoint(points, length, x, y).distance;
+      gesture = { type: 'pending', x, y, pin, near, view: { ...view } };
     }
   };
   map.onpointermove = (e) => {
@@ -289,7 +331,7 @@ export function reliefMap(s) {
     fingers.set(e.pointerId, [x, y]);
     if (g.type === 'pinch') {
       if (fingers.size === 2) {
-        view.zoom = clamp((g.zoom * gap()) / g.span, 1, 3.4);
+        view = { ...g.view, ...magnify(g.view, gap() / g.span) };
         status();
         s.request();
       }
@@ -299,11 +341,21 @@ export function reliefMap(s) {
       dy = y - g.y;
     if (g.type === 'pending') {
       if (Math.hypot(dx, dy) < 5) return;
-      g.type = profile || g.pin || g.near <= 17 ? 'scrub' : 'rotate';
+      if (g.pin || g.near <= (profile ? 25 : 17)) g.type = 'scrub';
+      else if (view.zoom > 1) g.type = 'pan';
+      else g.type = profile ? 'scrub' : 'rotate';
     }
-    if (g.type === 'rotate') {
-      view.spin = g.spin + dx * 0.0105;
-      view.pitch = clamp(g.pitch - dy * 0.005, 0.52, 1.34);
+    if (g.type === 'pan') {
+      if (profile) {
+        view.profileX = panOffset(g.view.profileX + dx / (plot.right - plot.left) / view.zoom, view.zoom);
+      } else {
+        view.x = panOffset(g.view.x + dx / map.clientWidth / view.zoom, view.zoom);
+        view.y = panOffset(g.view.y + dy / map.clientHeight / view.zoom, view.zoom);
+      }
+      s.request();
+    } else if (g.type === 'rotate') {
+      view.spin = g.view.spin + dx * 0.0105;
+      view.pitch = clamp(g.view.pitch - dy * 0.005, 0.52, 1.34);
       status();
       s.request();
     } else if (g.pin && !g.pin.anchor) {
@@ -346,22 +398,13 @@ export function reliefMap(s) {
       }
       status();
     }
-    const { zoom, focus, pitch } = view,
+    const { zoom, x, y, pitch } = view,
       spin = bearing();
     if (mix !== 1) {
-      const rough = !!goal || gesture?.type === 'rotate' || gesture?.type === 'pinch';
-      const key = [w, h, d, zoom, focus, spin, pitch, rough].join('/');
+      const rough = !!goal || ['rotate', 'pan', 'pinch'].includes(gesture?.type);
+      const key = [w, h, d, zoom, x, y, spin, pitch, rough].join('/');
       if (key !== cacheKey) {
-        const spanX = abs(Math.cos(spin)) + abs(Math.sin(spin)) * 0.585;
-        const spanY = Math.sin(pitch) * (abs(Math.sin(spin)) + abs(Math.cos(spin)) * 0.585) + 0.078;
-        const scale = min((w - 30) / 2 / spanX, (h - 48) / 2 / spanY, w * 0.564);
-        const base = projector(w / 2, h * 0.523, scale, spin, pitch);
-        const screen = model.map((p) => base.project(...p));
-        const anchor = pointAt(screen, length, min(length, focus));
-        const factor = zoom - 1 + fade(zoom, 1, 2.4) * 0.82;
-        const cx = base.cx - factor * (anchor[0] - base.cx),
-          cy = base.cy - factor * (anchor[1] - base.cy);
-        const camera = projector(cx, cy, scale * zoom, spin, pitch);
+        const camera = routeCamera(w, h, view, spin);
         points = model.map((p) => camera.project(...p));
         cache = surface(
           w,
@@ -377,8 +420,8 @@ export function reliefMap(s) {
       c.drawImage(cache.paint.canvas, 0, 0, w, h);
       c.globalAlpha = 1;
     }
-    plot = profilePlot(s, w, h, zoom, focus);
-    hits = plotRoute(c, s, points, length, plot, w, h, mix, zoom);
+    plot = profilePlot(s, w, h, zoom, (0.5 - view.profileX) * s.total);
+    hits = plotRoute(c, s, points, length, plot, w, h, mix, zoom, paintEnds);
     return !!(goal || morph);
   }
   return {

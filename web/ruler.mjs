@@ -69,18 +69,16 @@ export class DistanceRuler {
     this.root.addEventListener('touchstart', event => {
       if (event.touches.length !== 2) return;
       const [a, b] = event.touches;
-      const x = (a.clientX + b.clientX) / 2 - this.root.getBoundingClientRect().left;
       this.pinch = { distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), zoom: this.zoom,
-        anchor: this.cursor + (x - this.width / 2) / this.scale };
+        cursor: this.cursor };
       this.transition = null;
     }, { passive: true });
     this.root.addEventListener('touchmove', event => {
       if (event.touches.length !== 2 || !this.pinch) return;
       event.preventDefault();
       const [a, b] = event.touches;
-      const x = (a.clientX + b.clientX) / 2 - this.root.getBoundingClientRect().left;
       this.zoom = Math.min(64, Math.max(1, this.pinch.zoom * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / Math.max(1, this.pinch.distance)));
-      this.layout(this.pinch.anchor - (x - this.width / 2) / this.scale);
+      this.layout(this.pinch.cursor);
       this.targetWave = this.reduced.matches ? 0 : .7;
       this.frame();
     }, { passive: false });

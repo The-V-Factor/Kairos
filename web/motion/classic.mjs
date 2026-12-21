@@ -24,8 +24,9 @@ import {
 import { icon } from '../artwork.mjs';
 import { distanceLabel } from '../workout.mjs';
 import { drawProduct } from './equipment.mjs';
-import { routePath, pointAt, nearestPoint } from './course.mjs';
+import { routePath, pointAt, nearestPoint, panOffset } from './course.mjs';
 import { updateSlider, stepAt } from './controls.mjs';
+import { routeEnds } from './route-ends.mjs';
 import { decorate } from './landscape.mjs';
 
 export function classic(s) {
@@ -109,20 +110,24 @@ function sketch(w, h, r) {
 function journal(s) {
   const { root } = s;
   const { vertices, real, length } = routePath(s.entry);
-  root.innerHTML = `<canvas aria-label="点选纸上路线，联动距离尺"></canvas><span></span><button type="button" aria-label="局部放大" aria-pressed="false">${icon('zoom')}</button>`;
+  root.innerHTML = `<canvas aria-label="点选纸上路线，联动距离尺"></canvas><span></span><button type="button" class="journal-zoom" aria-label="局部放大" aria-pressed="false">${icon('zoom')}</button>`;
   const map = root.querySelector('canvas'),
-    button = root.querySelector('button');
+    button = root.querySelector('.journal-zoom');
+  const paintEnds = routeEnds(s, map);
   let zoom = 1,
     goal = 1,
+    offsetX = 0,
+    offsetY = 0,
     points = [],
     pins = [],
     paper,
     key;
   button.onclick = () => {
-    goal = goal === 1 ? 2.25 : 1;
+    goal = goal === 1 ? 1.4 : 1;
     button.innerHTML = icon(goal === 1 ? 'zoom' : 'minus');
     button.setAttribute('aria-label', goal === 1 ? '局部放大' : '缩回全图');
     button.setAttribute('aria-pressed', goal !== 1);
+    map.setAttribute('aria-label', goal === 1 ? '点选纸上路线，联动距离尺' : '拖动平移纸图，点路线选里程');
     s.request();
   };
   function draw(t, dt) {
@@ -134,13 +139,12 @@ function journal(s) {
       key = next;
     }
     zoom = s.reduced || abs(zoom - goal) < 0.005 ? goal : lerp(zoom, goal, 1 - Math.exp(-dt * 10));
-    const [x, y] = pointAt(vertices, length, min(s.at, length));
     const sx = real ? min(w * 0.46, h * 0.87) : w * 0.468,
       sy = real ? sx : h * 0.842;
-    const X = clamp(x * sx, -w * 0.5, w * 0.5),
-      Y = clamp(y * sy, -h * 0.5, h * 0.5);
-    const left = (0.5 * w + X) * (1 - zoom),
-      top = (0.5 * h + Y) * (1 - zoom);
+    offsetX = panOffset(offsetX, zoom);
+    offsetY = panOffset(offsetY, zoom);
+    const left = w * (0.5 + (offsetX - 0.5) * zoom),
+      top = h * (0.5 + (offsetY - 0.5) * zoom);
     c.drawImage(paper, left, top, w * zoom, h * zoom);
     points = vertices.map(([x, y]) => [left + (0.5 * w + x * sx) * zoom, top + (0.5 * h + y * sy) * zoom]);
     mark(c, points, '#fff9e8', w > 560 ? 9 : 6);
@@ -150,10 +154,16 @@ function journal(s) {
       const here = pointAt(points, length, p.distanceMeters);
       if (!here) return;
       const [x, y] = here;
-      disk(c, x, y, 10, '#fcf5e4', '#204776', 1.7);
-      words(c, numbered(i + 1), x, y + 3, '#16447a', 9, mono, 650, 'center');
-      pins.push({ x, y, r: 16, stop: p });
+      const pin = { x, y, r: 16, stop: p, index: i };
+      // A stop at a shared start/finish is drawn last and tested first when selected.
+      if (p.distanceMeters === s.at) pins.unshift(pin);
+      else pins.push(pin);
     });
+    paintEnds(c, w, h, [points[0], pointAt(points, length, s.total)], pins);
+    for (const { x, y, index } of pins.toReversed()) {
+      disk(c, x, y, 10, '#fcf5e4', '#204776', 1.7);
+      words(c, numbered(index + 1), x, y + 3, '#16447a', 9, mono, 650, 'center');
+    }
     const cursor = pointAt(points, length, s.at);
     if (cursor) {
       const [x, y] = cursor;
@@ -161,7 +171,7 @@ function journal(s) {
       if (!s.stop) disk(c, x, y, 5, '#d84c2f', '#fff9ef', 2);
     }
     root.querySelector('span').textContent =
-      s.at > length ? '当前位置超出路书' : real ? '路书轨迹 · 底图示意' : '路线示意';
+      s.at > length ? '当前位置超出路书' : goal > 1 ? '拖动平移 · 点路线选位' : real ? '路书轨迹 · 底图示意' : '路线示意';
     return zoom !== goal;
   }
   function select(x, y) {
@@ -170,8 +180,15 @@ function journal(s) {
     if (pin || point.distance < 46) s.pick(pin ? pin.stop.distanceMeters : point.meters);
   }
   press(map, {
+    start(h) {
+      if (goal > 1) h.origin = [offsetX, offsetY];
+    },
     move(h, dx, dy) {
-      select(h.x + dx, h.y + dy);
+      if (h.origin) {
+        offsetX = panOffset(h.origin[0] + dx / h.w / zoom, zoom);
+        offsetY = panOffset(h.origin[1] + dy / h.h / zoom, zoom);
+        s.request();
+      } else select(h.x + dx, h.y + dy);
     },
     end(h, cancel) {
       if (!cancel && !h.moved) select(h.x, h.y);

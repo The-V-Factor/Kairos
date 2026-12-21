@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sectionGrade, nextVacancy, nearestPoint, pinLayout, pointAt, projector, routePath } from '../motion/course.mjs';
+import { sectionGrade, nextVacancy, nearestPoint, pinLayout, pointAt, projector, panOffset, routeCamera, routePath } from '../motion/course.mjs';
 import { profilePlot } from '../motion/atlas-plot.mjs';
-import { terrainDomain } from '../terrain.mjs';
+import { terrainDomain, entryTerrain, elevationAt } from '../terrain.mjs';
 import { liquidState } from '../motion/liquid.mjs';
 import { altitude, playback, stepAt } from '../motion/controls.mjs';
 import { actions, material } from '../motion/equipment.mjs';
@@ -33,6 +33,27 @@ test('the same projected segment anchors the route, icon and touch target throug
   }
 });
 
+test('map and profile magnify about the visible centre, even after panning', () => {
+  const state = { profile: null, total: 75000, ruler: { domain: null } };
+  for (const [w, h] of [[320, 231], [390, 445], [980, 642]]) {
+    for (const [zoom, offset] of [[1, 0], [1.62, .12]]) {
+      const view = { x: offset, y: -offset, pitch: .92, zoom };
+      const position = z => routeCamera(w, h, { ...view, zoom: z }, -1.16).project(.41, .28, .19);
+      const [x, y] = position(zoom), [u, v] = position(zoom * 1.62);
+      assert.ok(Math.abs(u - w / 2 - (x - w / 2) * 1.62) < 1e-9);
+      assert.ok(Math.abs(v - h / 2 - (y - h / 2) * 1.62) < 1e-9);
+      const focus = state.total * (.5 - offset);
+      for (const z of [zoom, zoom * 1.62]) {
+        assert.equal(panOffset(offset, z), offset);
+        const plot = profilePlot(state, w, h, z, focus);
+        assert.ok(Math.abs(plot.distance(w / 2) - focus) < 1e-8);
+      }
+    }
+  }
+  assert.equal(panOffset(.35, 1), 0);
+  assert.equal(panOffset(-.5, 2), -.25);
+});
+
 test('a GPS track keeps its aspect, provider length and unrecorded tail', () => {
   const points = [[179.8, 0], [-179.9, 300], [-179.8, 400]].map(([longitude, distanceMeters]) =>
     ({ longitude, latitude: 22, distanceMeters }));
@@ -49,6 +70,22 @@ test('a GPS track keeps its aspect, provider length and unrecorded tail', () => 
   assert.equal(pinLayout(plan.stops, at => pointAt(vertices, length, at), 31600, 390, 460).length, 1);
   const cropped = routePath({ plan: { totalDistanceMeters: 10000 }, route });
   assert.deepEqual(cropped.vertices.at(-1), half);
+});
+
+test('a rounded loop reaches the actual start and finish on the map and profile', () => {
+  const points = [[113, 23], [113.1, 23.1], [113.2, 23], [113, 23]].map(([longitude, latitude], i) =>
+    ({ longitude, latitude, distanceMeters: i * 25000, elevationMeters: 120 + i }));
+  for (const distanceMeters of [74980, 75000, 75041]) {
+    const entry = { plan, route: { distanceMeters, points } };
+    const { vertices, length } = routePath(entry);
+    assert.equal(length, plan.totalDistanceMeters);
+    assert.deepEqual(pointAt(vertices, length, length), vertices[0]);
+    assert.equal(elevationAt(entryTerrain(entry), length), 123);
+    assert.equal(entry.route.distanceMeters, distanceMeters);
+  }
+  const shorter = { plan, route: { distanceMeters: 74200, points } };
+  assert.equal(routePath(shorter).length, 74200);
+  assert.equal(elevationAt(entryTerrain(shorter), 75000), null);
 });
 
 test('a dense cluster retains every anchor and the selected icon', () => {

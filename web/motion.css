@@ -130,6 +130,7 @@
 .stage-ride, .stage-atlas { overflow: hidden; border-radius: var(--panel-radius); background: #0d1e1a; }
 .road-window { position: relative; height: clamp(380px, 100svh - 352px, 704px); }
 #ride-stage .atlas-map { height: 100%; cursor: grab; touch-action: none; }
+#ride-stage .map-basin .route-end { touch-action: none; }
 #ride-stage .atlas-map:active { cursor: grabbing; }
 .road-window canvas { height: 100%; cursor: ew-resize; }
 .stage-readout { position: absolute; top: 7%; left: 3.7%; pointer-events: none; text-shadow: 0 2px 18px #091712; }
@@ -176,6 +177,15 @@
 .map-basin { position: relative; min-height: 0; background: radial-gradient(#9bca9229 .65px,transparent .8px) 0 0 /22px 22px; }
 .map-note, .atlas-tip { position: absolute; left: var(--pad); pointer-events: none; text-shadow: 0 1px 5px #06241d; }
 .map-note { top: 11px; }
+.route-end { --edge: #0b281e; --flag: #dfff54; position: absolute; transform: translate(-50%,-50%); width: 60px; height: 44px; display: grid; place-items: center; border-radius: 14px; }
+.route-end[data-end=finish] { --flag: #fff9e9; }
+.route-end b { height: 28px; min-width: 58px; border: 1.5px solid var(--edge); border-radius: 14px; display: flex; align-items: center; justify-content: center; gap: 5px; background: var(--flag); color: var(--edge); font: 750 13px/1 system-ui, sans-serif; box-shadow: 0 2px 5px #09231438; }
+.route-end b::before { content: ""; width: 10px; height: 11px; background: currentColor; clip-path: polygon(0 0,100% 50%,0 100%); }
+.route-end[data-end=finish] b::before { clip-path: none; height: 10px; border: 1px solid currentColor; background: conic-gradient(currentColor 25%,transparent 0 50%,currentColor 0 75%,transparent 0) 0 0 / 6px 6px; }
+.route-end[aria-pressed=true] b { outline: 2px solid var(--flag); outline-offset: 1px; }
+.stage-journal .route-end { --edge: #183f6e; }
+.stage-journal .route-end[data-end=start] b { background: var(--edge); color: #fff9e9; }
+.stage-journal .route-end[aria-pressed=true] b { outline-color: #bf3925; }
 .atlas-tip { bottom: 6px; }
 .atlas-home { position: absolute; right: var(--pad); top: 1px; color: #bdd5c6; min-width: 44px; min-height: 44px; display: grid; place-content: center; justify-items: center; }
 #ride-stage .atlas-home .icon { width: 38px; height: 38px; stroke-width: 1px; }
@@ -338,9 +348,10 @@
 #ruler .ruler-readout small { font-variant-numeric: tabular-nums; }
 #ride-stage:is(.stage-precision,.stage-pocket,.stage-journal) { height: clamp(170px,25vh,258px); margin-bottom: 10px; border-radius: var(--panel-radius); }
 .stage-journal canvas, .stage-pocket canvas { height: 100%; position: absolute; inset: 0; cursor: pointer; }
+#ride-stage.stage-journal:has(.journal-zoom[aria-pressed=true]) canvas { touch-action: none; cursor: grab; }
 .stage-journal span { position: absolute; bottom: 9px; left: 12px; background: #faf8ece8; padding: 4px 8px; font-size: 11px; font-weight: 650; }
-.stage-journal button, .stage-precision button, .stage-pocket button:not(.fan-focus) { background: var(--surface); border: 1px solid var(--line); padding: 0 12px; min-width: 42px; height: 42px; display: grid; place-items: center; border-radius: 28px; }
-.stage-journal button, .dial-range, .fan-spread { position: absolute; top: 10px; right: 10px; }
+.journal-zoom, .stage-precision button, .stage-pocket button:not(.fan-focus) { background: var(--surface); border: 1px solid var(--line); padding: 0 12px; min-width: 42px; height: 42px; display: grid; place-items: center; border-radius: 28px; }
+.journal-zoom, .dial-range, .fan-spread { position: absolute; top: 10px; right: 10px; }
 .stage-pocket { background: radial-gradient(ellipse at 51% 28%, #fff8cf,#ffd474 75%,#f8b64b); overflow: hidden; display: flex; align-items: center; justify-content: space-between; padding-inline: 14px; }
 .stage-pocket button { z-index: 1; }
 .stage-pocket .fan-back svg { rotate: 180deg; }
