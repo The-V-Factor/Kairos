@@ -1,4 +1,4 @@
-import { loadDraft, newID, samplePlan, validateDraft } from './plan.mjs';
+import { isSamplePlan, loadDraft, newID, samplePlan, validateDraft } from './plan.mjs';
 import { validatePlan, roundedMeters } from './workout.mjs';
 import { validateGel } from './gels.mjs';
 import { validateRoute } from './routes.mjs';
@@ -39,14 +39,37 @@ export function validateLibrary(value) {
   return { version: 1, activePlanID, plans, history };
 }
 export function activeEntry(library) { return library.plans.find(item => item.plan.id === library.activePlanID) ?? null; }
+const sampleName = '骑行补给';
+// Sample heights in metres, one per kilometre from 0 through 75.
+const sampleHeights = [
+  316, 318, 321, 327, 329, 325, 314, 299, 281, 267,
+  259, 264, 276, 287, 313, 345, 372, 393, 411, 426,
+  445, 470, 503, 543, 588, 635, 679, 711, 727, 708,
+  652, 581, 504, 441, 403, 394, 402, 408, 400, 384,
+  360, 332, 299, 265, 230, 201, 178, 171, 186, 233,
+  307, 380, 419, 428, 412, 380, 336, 288, 240, 202,
+  184, 205, 276, 348, 403, 427, 418, 391, 349, 298,
+  244, 192, 162, 159, 181, 223,
+];
+function readPlans(value) {
+  const library = validateLibrary(value);
+  // Old libraries have no sample flag. Only enrich the original, unchanged
+  // starter in memory. Never modify a saved history snapshot or a real route.
+  const first = library.plans[0];
+  if (first?.name === sampleName && !first.route && !first.terrain && !first.gel && isSamplePlan(first.plan)) {
+    first.terrain = { version: 1, source: 'simulation', distanceMeters: first.plan.totalDistanceMeters,
+      points: sampleHeights.map((elevationMeters, km) => ({ distanceMeters: km * 1000, elevationMeters })) };
+  }
+  return library;
+}
 function initial(plan, date, now) {
-  return validateLibrary({ version: 1, activePlanID: plan.id, plans: [{ name: '骑行补给', rideDate: date, updatedAt: now, plan }], history: [] });
+  return readPlans({ version: 1, activePlanID: plan.id, plans: [{ name: sampleName, rideDate: date, updatedAt: now, plan }], history: [] });
 }
 export function loadLibrary(storage, date = today(), now = new Date().toISOString()) {
   try {
     const raw = storage.getItem(libraryKey);
     if (raw !== null) {
-      try { return { library: validateLibrary(JSON.parse(raw)), writable: true, needsSave: false, message: '' }; }
+      try { return { library: readPlans(JSON.parse(raw)), writable: true, needsSave: false, message: '' }; }
       catch { return { library: initial(samplePlan(), date, now), writable: false, needsSave: false, message: '本机计划库无法读取，原内容未被覆盖。当前可临时编辑和下载；下次打开不会保留这些改动。' }; }
     }
     const old = loadDraft(storage);

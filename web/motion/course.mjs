@@ -1,6 +1,6 @@
-import { PI, sin, cos, sqrt, min, max, floor, lerp, clamp } from './canvas.mjs';
+import { PI, sin, cos, sqrt, abs, min, max, floor, lerp, clamp } from './canvas.mjs';
 
-import { elevationAt } from '../terrain.mjs';
+import { elevationAt, routeExtent } from '../terrain.mjs';
 import { roundedMeters } from '../workout.mjs';
 
 // For plans without GPS this is an explicitly labelled schematic. Distances
@@ -97,7 +97,7 @@ export function routePath(entry) {
     real = !!route?.points?.at(-1)?.distanceMeters;
   const samples = real ? coordinates(route.points) : sketch();
   const total = plan.totalDistanceMeters,
-    source = real ? route.distanceMeters : total;
+    source = real ? routeExtent(route, total) : total;
   const length = min(source, total);
   const vertices = [];
   let j = 0;
@@ -136,6 +136,24 @@ export function nearestPoint(points, length, x, y) {
   return { meters: (index * length) / (points.length - 1), distance: sqrt(distance) };
 }
 
+// Pan is a fraction of the unscaled viewport. Zoom changes its scale,
+// never its origin. Limit the offset when zooming back to the full view.
+export function panOffset(offset, zoom) {
+  const limit = (1 - 1 / zoom) / 2;
+  return clamp(offset, -limit, limit);
+}
+
+// Scale the entire projection about the viewport centre, including the
+// small vertical bias that makes room for the terrain summit.
+export function routeCamera(w, h, { x, y, pitch, zoom }, spin) {
+  const spanX = abs(cos(spin)) + abs(sin(spin)) * 0.585;
+  const spanY = sin(pitch) * (abs(sin(spin)) + abs(cos(spin)) * 0.585) + 0.078;
+  const scale = min((w - 30) / 2 / spanX, (h - 48) / 2 / spanY, w * 0.564);
+  const cx = w / 2 + x * w * zoom;
+  const cy = h / 2 + (0.023 + y) * h * zoom;
+  return projector(cx, cy, scale * zoom, spin, pitch);
+}
+
 export function projector(cx, cy, s, spin, pitch) {
   const ux = cos(spin),
     uz = -sin(spin),
@@ -158,7 +176,7 @@ export function pinLayout(stops, position, at, width, height) {
     if (!point) continue;
     const [x, y] = point;
     if (x < -18 || y < -18 || x > width + 18 || y > height + 18) continue;
-    const r = stop.kind === 'endpoint' ? 11 : width < 700 ? 14 : 16;
+    const r = width < 700 ? 14 : 16;
     pins.push({ stop, x, y, r, active: stop.distanceMeters === at });
   }
   pins.sort((a, b) => Number(b.active) - Number(a.active));

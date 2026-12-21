@@ -35,8 +35,8 @@ export function profilePlot(s, w, h, zoom, focus) {
     domain = s.ruler.domain;
   const left = domain
     ? max(32, 12 + 7 * String(domain.bottom).length, 12 + 7 * String(domain.top).length)
-    : 26;
-  const right = w - 30,
+    : 30;
+  const right = w - left,
     top = min(54, h * 0.19),
     bottom = h - min(58, h * 0.23);
   const span = total / zoom,
@@ -177,31 +177,19 @@ function arrows(c, points, cursor, pins, at) {
   }
 }
 
-function markers(c, s, pins, w, h, mix, zoom, plot, cursor) {
-  const hits = [],
-    blocked = [];
-  const first = pins.find((p) => p.stop.distanceMeters === 0),
-    last = pins.find((p) => p.stop.distanceMeters === s.total);
-  const loop = first && last && Math.hypot(first.x - last.x, first.y - last.y) < 22;
+function markers(c, s, pins, w, h, mix, zoom, plot, cursor, blocked) {
+  const hits = [];
   // Place a caption away from the centre, then try the other sides.
   // Its box can disappear at high density. The object always stays put.
   for (const pin of pins.toReversed()) {
     const { stop, x, y, active, r } = pin,
       at = stop.distanceMeters;
     if (!pin.icon || (mix > 0.15 && mix < 0.87)) continue;
-    const end = at === 0 || at === s.total;
+    if (at === 0 || at === s.total) continue;
     const alt = elevationAt(s.profile, at);
-    const detail = !end && zoom >= 1.28 && alt !== null;
-    const text = end
-      ? loop
-        ? '起终点'
-        : at
-          ? '终点'
-          : '起点'
-      : detail || at < 1000
-        ? distanceLabel(at)
-        : label(at);
-    const W = max(detail ? 60 : end && loop ? 52 : 40, text.length * 7 + 11),
+    const detail = zoom >= 1.28 && alt !== null;
+    const text = detail || at < 1000 ? distanceLabel(at) : label(at);
+    const W = max(detail ? 60 : 40, text.length * 7 + 11),
       H = detail ? 39 : 22;
     const sx = x < w / 2 ? -1 : 1,
       sy = y < h / 2 ? -1 : 1;
@@ -231,8 +219,8 @@ function markers(c, s, pins, w, h, mix, zoom, plot, cursor) {
       )
         continue;
       if (!s.stop && cursor && abs(cursor[0] - X) < W / 2 + 16 && abs(cursor[1] - Y) < H / 2 + 16) continue;
-      const bg = active ? lime : end ? snow : '#0b251ff7',
-        ink = active || end ? deep : snow;
+      const bg = active ? lime : '#0b251ff7',
+        ink = active ? deep : snow;
       box(c, X - W / 2, Y - H / 2, W, H, detail ? 10 : 8, bg);
       words(c, text, X, Y + (detail ? -7 : 0.6), ink, 12, sans, 710, 'center');
       if (detail)
@@ -256,50 +244,20 @@ function markers(c, s, pins, w, h, mix, zoom, plot, cursor) {
   for (const { stop, x, y, active, icon, r, covered } of pins) {
     if (covered) continue;
     const at = stop.distanceMeters,
-      end = stop.kind === 'endpoint';
-    const tone = end ? snow : stationColor(stop.kind);
+      tone = stationColor(stop.kind);
     if (!icon) disk(c, x, y, 3, tone, deep, 1.5);
     else {
       if (active) disk(c, x, y, r + 8, '#ddff583e', '#e6ff6990', 1.2);
       disk(c, x, y, r + 2, deep);
-      disk(c, x, y, r, end ? snow : '#0c2d24', active ? lime : tone, active ? 3 : 1.45);
-      if (!end) iconShot(c, stop.kind, x, y, 1.78 * r, stop.kind === 'gel' ? 0.1 : -0.074);
-      else if (!at)
-        mark(
-          c,
-          [
-            [x - 3, y - 5],
-            [x + 5, y],
-            [x - 3, y + 5],
-          ],
-          null,
-          1,
-          deep,
-          true,
-        );
-      else {
-        mark(
-          c,
-          [
-            [x - 5, y + 6],
-            [x - 5, y - 5],
-            [x + 5, y - 5],
-            [x + 5, y + 2],
-            [x - 5, y + 2],
-          ],
-          deep,
-          1.3,
-        );
-        c.fillStyle = deep;
-        for (let i = 0; i < 3; i++) c.fillRect(x - 5 + i * 3.3, y - 5 + (i % 2) * 3.5, 3.4, 3.5);
-      }
+      disk(c, x, y, r, '#0c2d24', active ? lime : tone, active ? 3 : 1.45);
+      iconShot(c, stop.kind, x, y, 1.78 * r, stop.kind === 'gel' ? 0.1 : -0.074);
     }
     hits.unshift({ x, y, w: icon ? 44 : 14, h: icon ? 44 : 14, at, anchor: true });
   }
   return hits;
 }
 
-export function plotRoute(c, s, points, length, plot, w, h, mix, zoom) {
+export function plotRoute(c, s, points, length, plot, w, h, mix, zoom, paintEnds) {
   c.textBaseline = 'middle';
   const { at, total, plan, profile } = s;
   const flat = mix === 1;
@@ -310,11 +268,7 @@ export function plotRoute(c, s, points, length, plot, w, h, mix, zoom) {
     const [x, y] = plot.position(m);
     return [lerp(map[0], x, mix), lerp(map[1], y, mix)];
   };
-  const stops = [...plan.stops];
-  for (const distanceMeters of [0, total]) {
-    if (!stops.some((p) => p.distanceMeters === distanceMeters))
-      stops.push({ distanceMeters, kind: 'endpoint' });
-  }
+  const stops = plan.stops;
   const cursor = position(at);
   const pins = pinLayout(stops, position, at, w, h);
   let path = points,
@@ -358,6 +312,8 @@ export function plotRoute(c, s, points, length, plot, w, h, mix, zoom) {
     arrows(c, path, cursor, pins, index);
   }
   c.restore();
+  const ends = !mix || flat ? [position(0), position(total)] : [];
+  const blocked = paintEnds(c, w, h, ends, pins, flat ? plot.bottom : h);
   const close =
     cursor &&
     !s.stop &&
@@ -400,7 +356,7 @@ export function plotRoute(c, s, points, length, plot, w, h, mix, zoom) {
       }
     }
   }
-  const hits = markers(c, s, pins, w, h, mix, zoom, plot, cursor);
+  const hits = markers(c, s, pins, w, h, mix, zoom, plot, cursor, blocked);
   if (close) {
     disk(c, ...cursor, 11, null, deep, 3.5);
     disk(c, ...cursor, 11, null, lime, 1.7);

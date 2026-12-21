@@ -10,12 +10,18 @@ export function newID() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+const sampleStops = [
+  { distanceMeters: 14500, kind: 'water', name: '', reminder: '喝水' },
+  { distanceMeters: 31600, kind: 'gel', name: '', reminder: '吃胶' },
+  { distanceMeters: 51100, kind: 'gel', name: '', reminder: '吃胶' },
+];
 export function samplePlan() {
-  return { id: newID(), totalDistanceMeters: 75000, stops: [
-    { id: newID(), distanceMeters: 14500, kind: 'water', name: '', reminder: '喝水' },
-    { id: newID(), distanceMeters: 31600, kind: 'gel', name: '', reminder: '吃胶' },
-    { id: newID(), distanceMeters: 51100, kind: 'gel', name: '', reminder: '吃胶' },
-  ] };
+  return { id: newID(), totalDistanceMeters: 75000, stops: sampleStops.map(stop => ({ id: newID(), ...stop })) };
+}
+
+export function isSamplePlan(plan) {
+  return plan.totalDistanceMeters === 75000 && plan.stops.length === sampleStops.length
+    && sampleStops.every((sample, i) => Object.keys(sample).every(key => plan.stops[i][key] === sample[key]));
 }
 
 export function parseDistance(text, unit) {

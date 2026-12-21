@@ -23,6 +23,14 @@ document.getElementById('run').onclick=async()=>{let n=0;output.textContent='运
  ruler.update({totalDistanceMeters:20000,stops:[stop('past',15000)]},profile);ruler.layout(15000);ok(root.querySelector('output small').textContent.endsWith('海拔 —')&&root.querySelector('.ruler-uncovered'),'计划超出路书后显示未知海拔，不拉伸山形');
  ruler.zoom=1;ruler.layout(20000);ok([...root.querySelectorAll('svg text')].some(e=>e.textContent==='20 km'),'非路线终点仍保留计划尾段公里标注');
  ruler.layout(1234);ok(root.querySelector('output strong').textContent==='1.2 km','读数最多一位小数');
+ ruler.layout(10000);
+ const pinch=(type,xs)=>{
+  const event=new Event(type,{bubbles:true,cancelable:true});
+  Object.defineProperty(event,'touches',{value:xs.map(clientX=>({clientX,clientY:50}))});
+  root.dispatchEvent(event);
+ };
+ pinch('touchstart',[32,72]);pinch('touchmove',[12,92]);pinch('touchend',[]);await wait(80);
+ ok(ruler.zoom===2&&ruler.cursor===10000,'偏在左侧双指放大仍以中央指针的里程为中心');
  setRulerHaptics(false);ok(!ruler.haptics.enabled&&!other.haptics.enabled&&ruler.haptics.surface.hidden&&other.haptics.surface.hidden,'关闭触感同步所有实例并移除触摸遮层');
  setRulerHaptics(true);ok(ruler.haptics.enabled===ruler.haptics.available&&other.haptics.enabled===other.haptics.available,'开启触感按设备能力应用到全部实例');
  other.setActive(false);ok(!other.haptics.enabled,'隐藏预览停止触感层');

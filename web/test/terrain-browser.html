@@ -184,6 +184,34 @@ document.getElementById('run').onclick=async()=>{
   check(JSON.stringify(stored())===original,'编辑器移除后无法撤销');
   ok('桌面编辑器移除时保持装车台可见并能撤销');
  } finally {frame.style.width='';frame.style.height='';}
+
+ storeLibrary(localStorage,loadLibrary({getItem:()=>null}).library);
+ localStorage.setItem(themeKey,'atlas');await load();await settled(()=>stage('.atlas-metrics'));
+ const metrics=stage('.atlas-metrics').children;
+ check(metrics[1].textContent.includes('模拟海拔')&&metrics[1].textContent.includes('m')&&metrics[2].textContent.includes('%'),'默认示例缺少模拟海拔或坡度');
+ ok('首次打开 75 km 示例能读到模拟海拔和坡度');
+
+ seed();
+ const lib=loadLibrary(localStorage).library;
+ const loop=routePoints(Array.from({length:121},(_,i)=>{
+  const t=2*Math.PI*i/120;
+  return {latitude:23+.03*Math.sin(t),longitude:113+.065*Math.cos(t),elevationMeters:120+40*Math.cos(t)};
+ }));
+ storeLibrary(localStorage,setRoute(lib,lib.activePlanID,{...route,distanceMeters:74980,points:loop}));
+ const unchanged=localStorage.getItem(libraryKey);
+ for(const theme of ['atlas','journal']){
+  localStorage.setItem(themeKey,theme);await load();
+  await settled(()=>stage('[data-end=finish]')?.offsetWidth);
+  const start=stage('[data-end=start]'),finish=stage('[data-end=finish]');
+  const a=start.getBoundingClientRect(),b=finish.getBoundingClientRect();
+  check(Math.min(a.width,a.height,b.width,b.height)>=44&&(a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top),'环线的首尾触点重叠或太小');
+  for(const [button,at] of [[finish,75000],[start,0]]){
+   button.click();await wait(80);
+   check(+$('ruler').querySelector('.ruler-scroll').getAttribute('aria-valuenow')===at&&button.getAttribute('aria-pressed')==='true','起终点没有选中相应里程');
+  }
+  check(localStorage.getItem(libraryKey)===unchanged,'选择起终点改写了计划');
+  ok(theme+' 环线首尾重合且各有补给，仍能分别点选 0 和 75 km');
+ }
  out.textContent+=`\n全部通过：${n} 项。`;
  }catch(e){out.textContent+=`\n失败（已通过 ${n} 项）：${e.message}`;}
 };
