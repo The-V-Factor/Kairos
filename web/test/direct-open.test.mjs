@@ -10,12 +10,13 @@ const source = await readFile(new URL('../open/worker.mjs', import.meta.url), 'u
 const scope = 'https://kairos.example/open/';
 const address = `${scope}Kairos-${fixture.id}.workout`;
 
-function worker(entries = new Map()) {
+function worker(file = null) {
   const handlers = new Map();
   let networkCalls = 0;
-  runInNewContext(source, {
+  runInNewContext(source.replace(/^import .*$/m, ''), {
     self: { registration: { scope }, addEventListener: (type, fn) => handlers.set(type, fn), skipWaiting: async () => {} },
-    caches: { open: async name => { assert.equal(name, 'kairos.direct-open.v1'); return { match: async url => entries.get(url)?.clone() }; } },
+    fileKey: 'open/workout',
+    openStorage: async () => ({ available: true, read: async () => file, close() {} }),
     URL, Response,
     fetch: () => { networkCalls++; throw new Error('Must not upload or fetch a plan'); },
   });
@@ -31,12 +32,13 @@ test('the published static control is exactly the independently validated plan f
   assert.deepEqual(new Uint8Array(control), encodeWorkout(fixture));
 });
 test('a local file address delivers the original bytes and inline file headers without a network request', async () => {
-  const response = new Response(control, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'inline; filename="Kairos.workout"', 'Cache-Control': 'no-store' } });
-  const runtime = worker(new Map([[address, response]]));
+  const runtime = worker(new File([control], `Kairos-${fixture.id}.workout`));
   const actual = await runtime.request(address);
   assert.equal(actual.headers.get('Content-Type'), 'application/octet-stream');
   assert.ok(actual.headers.get('Content-Disposition').startsWith('inline;'));
   assert.equal(actual.headers.get('Cache-Control'), 'no-store');
+  assert.equal(actual.headers.get('Cache-Control'), 'no-store');
+  assert.equal((await runtime.request(address.replace(fixture.id, '1234'))).status, 404);
   assert.deepEqual(new Uint8Array(await actual.arrayBuffer()), new Uint8Array(control));
   assert.equal(runtime.networkCalls(), 0);
 });

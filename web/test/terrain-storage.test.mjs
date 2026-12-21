@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadLibrary, activeEntry, validateLibrary, duplicatePlan, recordExport, setRoute, updateDetails, createPlan, updatePlan, storeLibrary, libraryKey } from '../library.mjs';
+import { loadLibrary, activeEntry, validateLibrary, duplicatePlan, recordExport, setRoute, updateDetails, createPlan, updatePlan, libraryKey } from '../library.mjs';
 import { encodeWorkout } from '../workout.mjs';
 import { sectionGrade } from '../motion/course.mjs';
 import { defaults, examples } from '../fueling-model.mjs';
@@ -8,7 +8,7 @@ import { initialRecipe, generatedLibrary, calculateRecipe } from '../generation.
 import { entryTerrain, rideTerrain, elevationAt } from '../terrain.mjs';
 import { loadHaptics, storeHaptics, hapticsKey } from '../haptics.mjs';
 
-test('generated simulation, reload, copy and export history retain the preview profile without changing the old plan', () => {
+test('generated simulation, reload, copy and export history retain the preview profile without changing the old plan', async () => {
   const library = loadLibrary({ getItem: () => null }).library;
   const recipe = { ...initialRecipe(activeEntry(library), defaults), ...examples.climb };
   const expected = rideTerrain(calculateRecipe(recipe, activeEntry(library)).ride);
@@ -17,7 +17,7 @@ test('generated simulation, reload, copy and export history retain the preview p
   const reloaded = validateLibrary(JSON.parse(JSON.stringify(next)));
   const copied = duplicatePlan(reloaded, activeEntry(reloaded), { name: '复制', rideDate: '2026-11-18' });
   assert.deepEqual(activeEntry(copied).terrain, expected);
-  const exported = recordExport(copied, activeEntry(copied), 'download');
+  const exported = await recordExport(copied, activeEntry(copied), 'download');
   assert.deepEqual(exported.history[0].terrain, expected);
   assert.deepEqual(activeEntry(duplicatePlan(exported, exported.history[0], { name: '历史复用', rideDate: '2026-11-19' })).terrain, expected);
 });
@@ -43,36 +43,18 @@ test('the starter ride shows reproducible simulated elevation and a grade at the
   assert.deepEqual(sample.plan.stops.map(stop => stop.distanceMeters), [14500, 31600, 51100]);
 });
 
-test('only the unmodified legacy starter is enriched, without rewriting history or workout data', () => {
+test('a saved plan without terrain is not implicitly migrated, even when its stops match the sample', async () => {
   const original = loadLibrary({ getItem: () => null }).library;
   const starter = activeEntry(original);
   delete starter.terrain;
-  const old = recordExport(original, starter, 'download');
-  const raw = JSON.stringify(old);
+  const saved = await recordExport(original, starter, 'download');
+  const raw = JSON.stringify(saved);
   const db = { getItem: key => key === libraryKey ? raw : null };
   const { library, needsSave } = loadLibrary(db);
   assert.equal(needsSave, false);
-  assert.deepEqual(library.history, old.history);
-  assert.equal(entryTerrain(activeEntry(library))?.source, 'simulation');
-  assert.deepEqual(activeEntry(library).plan, starter.plan);
+  assert.deepEqual(library.history, saved.history);
+  assert.equal(entryTerrain(activeEntry(library)), null);
   assert.deepEqual(encodeWorkout(activeEntry(library).plan), encodeWorkout(starter.plan));
-
-  const extra = { ...starter.plan.stops[0], reminder: '个人提醒' };
-  const changed = updatePlan(library, { ...starter.plan, stops: [extra] });
-  let stored;
-  assert.equal(storeLibrary({ setItem: (_, v) => { stored = v; } }, changed), '');
-  assert.deepEqual(activeEntry(loadLibrary({ getItem: () => stored }).library).terrain, activeEntry(library).terrain);
-  const custom = createPlan(old, { name: '我的 75 km', rideDate: starter.rideDate, totalDistanceMeters: 75000 });
-  assert.equal(entryTerrain(activeEntry(custom)), null);
-  for (const patch of [{ name: '自己的路线' }, { plan: { ...starter.plan, totalDistanceMeters: 75500 } },
-    { plan: { ...starter.plan, stops: [extra, ...starter.plan.stops.slice(1)] } }]) {
-    const data = JSON.stringify({ ...original, plans: [{ ...starter, ...patch }] });
-    assert.equal(entryTerrain(activeEntry(loadLibrary({ getItem: () => data }).library)), null);
-  }
-  const withTerrain = { ...starter, terrain: { version: 1, source: 'simulation', distanceMeters: 75000,
-    points: [{ distanceMeters: 0, elevationMeters: 2 }, { distanceMeters: 75000, elevationMeters: 5 }] } };
-  const saved = JSON.stringify({ ...original, plans: [withTerrain] });
-  assert.deepEqual(activeEntry(loadLibrary({ getItem: () => saved }).library), withTerrain);
 });
 
 test('old libraries without terrain validate and malformed profile snapshots do not overwrite saved data', () => {
@@ -83,12 +65,12 @@ test('old libraries without terrain validate and malformed profile snapshots do 
   const loaded = loadLibrary({ getItem: () => JSON.stringify(bad) });
   assert.equal(loaded.writable, false); assert.ok(loaded.message.includes('未被覆盖'));
 });
-test('haptics default on, explicit off survives reload, broken or denied preferences do not block the ruler', () => {
+test('haptics default on, explicit off survives reload, broken or denied preferences do not block the ruler', async () => {
   const data = new Map(), storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
   assert.equal(loadHaptics(storage), true);
-  assert.equal(storeHaptics(storage, false), ''); assert.equal(loadHaptics(storage), false);
-  assert.equal(storeHaptics(storage, true), ''); assert.equal(loadHaptics(storage), true);
+  assert.equal(await storeHaptics(storage, false), ''); assert.equal(loadHaptics(storage), false);
+  assert.equal(await storeHaptics(storage, true), ''); assert.equal(loadHaptics(storage), true);
   data.set(hapticsKey, '{bad'); assert.equal(loadHaptics(storage), true);
   assert.equal(loadHaptics({ getItem: () => { throw Error('denied'); } }), true);
-  assert.ok(storeHaptics({ setItem: () => { throw Error('quota'); } }, false).includes('本次有效'));
+  assert.ok((await storeHaptics({ setItem: () => { throw Error('quota'); } }, false)).includes('本次有效'));
 });

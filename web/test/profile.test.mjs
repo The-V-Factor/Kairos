@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyProfile, profileKey, validateProfile, loadProfile, storeProfile, ageFromBirthDate, profileFromIGPSPORT, profileChanges, mergeProfile } from '../profile.mjs';
 import { loadLibrary, storeLibrary, activeEntry } from '../library.mjs';
+import { memoryStore } from './store-helper.mjs';
 import { encodeWorkout } from '../workout.mjs';
 
 const manual = { sex: 'male', ageYears: 29, heightCm: 178, weightKg: 70, ftpWatts: null };
@@ -32,21 +33,21 @@ test('review only merges selected nonmissing fields and leaves manual values int
   assert.deepEqual(mergeProfile(manual, imported, []), manual);
   assert.equal(manual.weightKg, 70);
 });
-test('one browser profile persists separately from every plan and exported workout', () => {
-  const values = new Map(), storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
-  const { library } = loadLibrary(storage); storeLibrary(storage, library);
+test('one browser profile persists separately from every plan and exported workout', async () => {
+  const storage = memoryStore(), { values } = storage;
+  const { library } = loadLibrary(storage); await storeLibrary(storage, library);
   const libraryBefore = [...values], workoutBefore = encodeWorkout(activeEntry(library).plan);
-  assert.equal(storeProfile(storage, { ...manual, phone: 'not-retained' }), '');
+  assert.equal(await storeProfile(storage, { ...manual, phone: 'not-retained' }), '');
   assert.deepEqual(loadProfile(storage).profile, manual);
   assert.deepEqual([...values].filter(([key]) => key !== profileKey), libraryBefore);
   assert.deepEqual(encodeWorkout(activeEntry(library).plan), workoutBefore);
   assert.deepEqual(Object.keys(JSON.parse(values.get(profileKey))).sort(), ['version', ...Object.keys(manual)].sort());
 });
-test('corrupt, future-version and unavailable storage are visible and never overwritten on load', () => {
+test('corrupt, future-version and unavailable storage are visible and never overwritten on load', async () => {
   for (const raw of ['{', 'null', '{"version":2}', '{"version":1,"ageYears":-1}']) {
     let writes = 0; const storage = { getItem: () => raw, setItem() { writes++; } };
     const loaded = loadProfile(storage); assert.equal(loaded.writable, false); assert.ok(loaded.message); assert.equal(writes, 0);
   }
   const denied = { getItem() { throw Error('Denied'); }, setItem() { throw Error('Quota'); } };
-  assert.equal(loadProfile(denied).writable, false); assert.ok(storeProfile(denied, manual));
+  assert.equal(loadProfile(denied).writable, false); assert.ok(await storeProfile(denied, manual));
 });

@@ -52,8 +52,8 @@ export function loadProfile(storage) {
     return { profile: emptyProfile(), writable: false, message: '原档案暂时无法读取，不会覆盖。当前可临时填写，关闭页面后可能丢失。' };
   }
 }
-export function storeProfile(storage, profile) {
-  try { storage.setItem(profileKey, JSON.stringify({ version: 1, ...validateProfile(profile) })); return ''; }
+export async function storeProfile(storage, profile) {
+  try { await storage.setItem(profileKey, JSON.stringify({ version: 1, ...validateProfile(profile) })); return ''; }
   catch { return '未能保存到浏览器。本次填写仍可用，关闭页面后可能丢失。'; }
 }
 function importedNumber(value, key) {

@@ -3,8 +3,8 @@ export function loadHaptics(storage) {
   try { const value = JSON.parse(storage.getItem(hapticsKey)); return typeof value === 'boolean' ? value : true; }
   catch { return true; }
 }
-export function storeHaptics(storage, enabled) {
-  try { storage.setItem(hapticsKey, JSON.stringify(!!enabled)); return ''; }
+export async function storeHaptics(storage, enabled) {
+  try { await storage.setItem(hapticsKey, JSON.stringify(!!enabled)); return ''; }
   catch { return '此设置本次有效，浏览器未能保存。'; }
 }
 

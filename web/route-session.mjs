@@ -18,7 +18,7 @@ export function loadSession(storage, key, now = Date.now()) {
   try { return validSession(JSON.parse(storage.getItem(key)), now); }
   catch { return null; }
 }
-export function storeSession(storage, session, key) {
-  try { storage.setItem(key, JSON.stringify(session)); return ''; }
+export async function storeSession(storage, session, key) {
+  try { await storage.setItem(key, session ? JSON.stringify(session) : null); return ''; }
   catch { return session ? '连接仅在本次页面打开期间有效，浏览器未能保存令牌。' : '本次连接已断开，但浏览器未能清除保存的令牌，请清除此站点数据。'; }
 }

@@ -18,8 +18,8 @@ export function loadTheme(storage) {
   } catch { return 'rhythm'; }
 }
 
-export function storeTheme(storage, id) {
+export async function storeTheme(storage, id) {
   if (!themes.some(theme => theme.id === id)) return '无法识别这个骑行视图。';
-  try { storage.setItem(themeKey, id); return ''; }
+  try { await storage.setItem(themeKey, id); return ''; }
   catch { return '视图已切换，但未能保存到本机。'; }
 }

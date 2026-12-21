@@ -290,11 +290,42 @@
       <div class="sheet-body help-body">
         <ol class="how-to"><li>选路线生成计划，或手动添加补给。</li><li>打开下载的训练文件，在“健身”中添加到手表。</li><li>在手表的“体能训练”中启动这份计划。</li></ol>
         <p class="help-essential">计划保存在此浏览器。修改后请重新导入。<br>提醒按实际骑行里程触发。</p>
+        <button id="storage-entry" class="space-entry" type="button" aria-haspopup="dialog">
+          <span><strong>本机存储</strong><small id="storage-usage"></small></span><span>管理 ›</span>
+        </button>
+        <p id="storage-warning" class="notice" hidden></p>
         <label class="haptics-option"><span>刻度尺触感</span><input id="haptics-toggle" class="haptics-switch" type="checkbox" role="switch" aria-describedby="haptics-status"></label>
         <p id="haptics-status" class="fine-print" role="status" hidden></p>
         <button id="share" type="button" disabled>↗ 通过系统分享导入</button>
         <p id="support" class="muted" hidden></p>
-        <button id="replace-draft" class="secondary" type="button" hidden>用当前计划重建无法读取的本机计划库</button>
+      </div>
+    </dialog>
+    <dialog id="storage-dialog" class="sheet space-sheet" aria-labelledby="space-title">
+      <div class="sheet-grabber" aria-hidden="true"><i></i></div>
+      <div class="sheet-header"><button class="icon-button" type="button" data-close aria-label="关闭存储管理"><span data-icon="close"></span></button><h2 id="space-title">本机存储</h2><span class="header-spacer"></span></div>
+      <div class="sheet-body">
+        <div class="space-usage"><strong id="space-used"></strong><span>/ 200 MB</span></div>
+        <meter id="space-meter" min="0" max="200000000" aria-label="本机数据占用"></meter>
+        <p id="space-notice" class="notice" role="status"></p>
+        <button type="button" id="space-manage" class="primary ui-action">去清理</button>
+        <button type="button" id="space-done" class="primary ui-action" hidden>返回重试</button>
+        <div id="space-manager" hidden>
+          <div id="space-groups" role="group" aria-label="数据分类">
+            <button type="button" data-space="history">导出历史<small></small></button>
+            <button type="button" data-space="plans">骑行计划<small></small></button>
+            <button type="button" data-space="drafts">临时数据<small></small></button>
+          </div>
+          <p class="muted" id="space-description"></p>
+          <div id="space-items"></div>
+          <div class="space-actions">
+            <button class="primary ui-action" type="button" id="space-clear" disabled>请选择要清理的内容</button>
+            <div id="space-confirm" hidden>
+              <p id="space-question"></p>
+              <button type="button" id="space-cancel">取消</button>
+              <button type="button" id="space-delete">确认删除</button>
+            </div>
+          </div>
+        </div>
       </div>
     </dialog>
     <noscript><p class="notice">请开启 JavaScript，以便在浏览器本地编辑和生成训练计划。</p></noscript>

@@ -6,24 +6,24 @@ import { initialRecipe, calculateRecipe, generatedLibrary } from '../generation.
 import { defaults, examples } from '../fueling-model.mjs';
 import { newID } from '../plan.mjs';
 
-test('personal gels store several actual products with no fabricated defaults', () => {
+test('personal gels store several actual products with no fabricated defaults', async () => {
   const data = new Map(), storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
   assert.deepEqual(loadGels(storage).catalog.items, []);
   const items = [30, 40, 45].map(carbsGrams => validateGel({ id: newID(), name: `胶${carbsGrams}`, carbsGrams }));
-  assert.equal(storeGels(storage, { version: 1, items }), '');
+  assert.equal(await storeGels(storage, { version: 1, items }), '');
   assert.deepEqual(loadGels(storage).catalog.items, items);
   assert.deepEqual([...data.keys()], [gelsKey]);
   for (const carbsGrams of [0, 1, 4.9, -1, NaN, Infinity, 101, 25.55, '45']) assert.throws(() => validateGel({ ...items[0], carbsGrams }));
   assert.throws(() => validateGel({ ...items[0], name: ' ' }));
 });
-test('damaged and unavailable gel storage stays protected; failed writes do not report success', () => {
+test('damaged and unavailable gel storage stays protected; failed writes do not report success', async () => {
   for (const raw of ['{bad', '{"version":2,"items":[]}', '{"version":1,"items":[{}]}']) {
     assert.equal(loadGels({ getItem: () => raw }).writable, false);
   }
   assert.equal(loadGels({ getItem: () => { throw Error('denied'); } }).writable, false);
-  assert.notEqual(storeGels({ setItem: () => { throw Error('quota'); } }, { version: 1, items: [] }), '');
+  assert.notEqual(await storeGels({ setItem: () => { throw Error('quota'); } }, { version: 1, items: [] }), '');
 });
-test('editing or deleting a personal product leaves plan and export snapshots intact', () => {
+test('editing or deleting a personal product leaves plan and export snapshots intact', async () => {
   let library = loadLibrary({ getItem: () => null }).library;
   const gel = validateGel({ id: newID(), name: '我的胶', carbsGrams: 30 });
   library = createPlan(library, { name: '周末骑', rideDate: '2026-11-21', totalDistanceMeters: 10000, gel });
@@ -31,7 +31,7 @@ test('editing or deleting a personal product leaves plan and export snapshots in
   const source = activeEntry(library);
   const copied = duplicatePlan(library, source, { name: '副本', rideDate: '2026-11-22' });
   assert.deepEqual(activeEntry(copied).gel, gel);
-  const exported = recordExport(library, source, 'download');
+  const exported = await recordExport(library, source, 'download');
   assert.deepEqual(exported.history[0].gel, gel);
   const changed = { ...gel, name: '改名', carbsGrams: 45 };
   assert.equal(gelChoices([changed], gel).selected, 'snapshot');

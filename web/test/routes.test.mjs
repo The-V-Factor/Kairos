@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { routeDetail, routePoints, routeSummary, validateRoute, previewLines } from '../routes.mjs';
 import { loadLibrary, activeEntry, setRoute, createPlan, duplicatePlan, selectPlan, recordExport, updateDetails, storeLibrary } from '../library.mjs';
+import { memoryStore as storage, readAll } from './store-helper.mjs';
 import { encodeWorkout } from '../workout.mjs';
 import { qrSVG } from '../qr.mjs';
 
 const route = () => routeDetail('123', { summary: { title: '松山湖', distance: 75000, totalAscent: 430, nickName: '骑友', region: '东莞' }, routeInfo: {
   tracks: [{ latitude: 23, longitute: 113, alt: 10 }, { latitude: 23.01, longitute: 113.02, alt: 60 }, { latitude: 23.02, longitute: 113.03, alt: 20 }],
 } });
-function storage() { const data = new Map(); return { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }; }
 
 test('normalizes API spelling, numeric units and missing elevation without inventing terrain', () => {
   const value = route();
@@ -68,15 +68,17 @@ test('axis range includes extrema outside the thinned drawing sample', () => {
   assert.ok(Number(chart.yTicks.at(-1).label) >= 310);
 });
 
-test('selecting, reloading, copying and removing a route retain fixed nutrition points and isolate plans', () => {
+test('selecting, reloading, copying and removing a route retain fixed nutrition points and isolate plans', async () => {
   const db = storage(); let library = loadLibrary(db).library;
   const original = structuredClone(activeEntry(library)), beforeBytes = encodeWorkout(original.plan);
   library = setRoute(library, original.plan.id, route());
   assert.deepEqual(activeEntry(library).plan.stops, original.plan.stops);
   assert.deepEqual(encodeWorkout(activeEntry(library).plan), beforeBytes);
-  assert.equal(storeLibrary(db, library), ''); library = loadLibrary(db).library;
+  await storeLibrary(db, library);
+  assert.equal(activeEntry(loadLibrary(db).library).route, undefined);
+  library = await readAll(db);
   assert.deepEqual(activeEntry(library).route, route());
-  library = recordExport(library, activeEntry(library), 'download'); const history = structuredClone(library.history[0]);
+  library = await recordExport(library, activeEntry(library), 'download'); const history = structuredClone(library.history[0]);
   library = duplicatePlan(library, activeEntry(library), { name: '副本', rideDate: original.rideDate });
   const copy = structuredClone(activeEntry(library)); assert.deepEqual(copy.route, route());
   library = setRoute(library, copy.plan.id, null);

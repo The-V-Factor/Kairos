@@ -11,7 +11,6 @@ import { rideTerrain } from './terrain.mjs';
 
 export function setupGenerator({ draft, openCalculator, closeCalculatorPreview, finishGenerator, storage, current, openSheet, save, chooseRoute, manageGels, editProfile, returnToPlan, available = () => true }) {
   const $ = id => document.getElementById(id), dialog = $('generation-dialog');
-  const session = { getItem: key => sessionStorage.getItem(key), setItem: (key, value) => sessionStorage.setItem(key, value) };
   let preview = false, needsRoute = false, fromCalculator = false, saved = false;
   let readGel = () => null;
   const previewRuler = new DistanceRuler($('fuel-chart'), () => {}, id => {
@@ -122,9 +121,17 @@ export function setupGenerator({ draft, openCalculator, closeCalculatorPreview, 
   $('fuel-carbs').addEventListener('input', calculate);
   $('fuel-gel').addEventListener('change', calculate);
   $('fuel-preview-button').addEventListener('click', () => { if (draft.result) view(true); });
-  $('fuel-save').addEventListener('click', () => {
-    try { if (!dialog.open || saved || !draft.result) return; settings(); save(draft.recipe); saved = true; dialog.close(); }
-    catch (error) { notice($('fuel-notice'), error.message); }
+  $('fuel-save').addEventListener('click', async () => {
+    if (!dialog.open || saved || !draft.result || $('fuel-save').disabled) return;
+    $('fuel-save').disabled = true;
+    try {
+      settings();
+      await save(draft.recipe);
+      saved = true; dialog.close();
+    } catch (error) {
+      notice($('fuel-notice'), error.message);
+      $('fuel-save').disabled = false;
+    }
   });
   dialog.addEventListener('close', () => {
     previewRuler.setActive(false);
@@ -139,8 +146,7 @@ export function setupGenerator({ draft, openCalculator, closeCalculatorPreview, 
     if (event.button > 1) return;
     settings();
     if (event.button === 1 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-      try { writeTransfer(session, draft.recipe); }
-      catch (error) { event.preventDefault(); notice($('fuel-notice'), error.message); }
+      writeTransfer(storage, draft.recipe).catch(error => notice($('fuel-notice'), error.message));
       return;
     }
     event.preventDefault(); openCalculator();
@@ -148,7 +154,7 @@ export function setupGenerator({ draft, openCalculator, closeCalculatorPreview, 
   $('fuel-calculator').addEventListener('click', advanced);
   $('fuel-calculator').addEventListener('auxclick', advanced);
   if (new URL(location.href).searchParams.get('generate') === 'preview') {
-    const transferred = readTransfer(session);
+    const transferred = readTransfer(storage);
     const url = new URL(location.href); url.searchParams.delete('generate'); history.replaceState(null, '', url);
     if (transferred) open(transferred, true); else open();
     delete document.documentElement.dataset.loadingPreview;

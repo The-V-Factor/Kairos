@@ -2,7 +2,10 @@
 <style>body{background:#141614;color:#f7f8eb;font:14px system-ui}button{padding:12px}iframe{display:block;width:402px;height:700px;border:0}pre{white-space:pre-wrap}</style>
 <button id="run" disabled>运行海拔距离尺回归</button><button id="home" disabled>预览海拔首页</button><button id="preview" disabled>预览海拔补给</button><button id="settings" disabled>预览设置说明</button><pre id="results" role="status">使用本机 8845 端口的合成数据。</pre><iframe title="海拔测试页面"></iframe>
 <script type="module">
-import { loadLibrary, createPlan, activeEntry, updatePlan, setRoute, storeLibrary, libraryKey } from '../library.mjs';
+import { openStorage } from '../storage.mjs';
+import { storedLibrary, replaceLibrary } from './store-helper.mjs';
+const db=location.port==='8845' && ['localhost','127.0.0.1'].includes(location.hostname)?await openStorage():null;
+import { loadLibrary, createPlan, activeEntry, updatePlan, setRoute, libraryKey } from '../library.mjs';
 import { routePoints } from '../routes.mjs';
 import { newID } from '../plan.mjs';
 import { storeProfile } from '../profile.mjs';
@@ -14,13 +17,13 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const check=(v,m)=>{if(!v)throw Error(m);};
 const $=id=>frame.contentDocument.getElementById(id);
 const route={source:'igpsport-cn',id:'21',title:'合成山路',author:'Synthetic',region:'测试',distanceMeters:75000,ascentMeters:1200,points:routePoints(Array.from({length:751},(_,i)=>({latitude:23,longitude:113+i*.001,elevationMeters:Math.round(100+800*Math.sin(Math.PI*i/750)**2+100*Math.sin(i/26))})))};
-function seed(){
+async function seed(){
  let lib=loadLibrary({getItem:()=>null},'2026-11-18').library;
  lib=createPlan(lib,{name:'周末山路',rideDate:'2026-11-18',totalDistanceMeters:75000});
  lib=updatePlan(lib,{...activeEntry(lib).plan,stops:[0,14500,31600,51100,75000].map((distanceMeters,i)=>({id:newID(),distanceMeters,kind:i===1?'water':'gel',name:'',reminder:i===1?'喝水':'补一支能量胶'}))});
- lib=setRoute(lib,lib.activePlanID,route);storeLibrary(localStorage,lib);
- storeProfile(localStorage,{sex:'female',ageYears:30,heightCm:170,weightKg:70,ftpWatts:250});
- storeGels(localStorage,{version:1,items:[{id:newID(),name:'我的能量胶',carbsGrams:45}]});localStorage.removeItem(hapticsKey);
+ lib=setRoute(lib,lib.activePlanID,route);await replaceLibrary(lib);
+ await storeProfile(db,{sex:'female',ageYears:30,heightCm:170,weightKg:70,ftpWatts:250});
+ await storeGels(db,{version:1,items:[{id:newID(),name:'我的能量胶',carbsGrams:45}]});await db.setItem(hapticsKey,null);
 }
 async function load(){await new Promise(r=>{frame.onload=r;frame.src='../';});await wait(150);}
 async function click(id){$(id).click();await wait(90);}
@@ -28,13 +31,13 @@ async function generate(){await click('library');await click('plan-auto');$('fue
 const curve=id=>$(id).querySelector('.ruler-profile').getAttribute('points');
 const local=location.port==='8845'&&['localhost','127.0.0.1'].includes(location.hostname);
 for(const b of document.querySelectorAll('button'))b.disabled=!local;
-for(const id of ['home','preview','settings'])document.getElementById(id).onclick=async()=>{out.hidden=true;seed();await load();if(id==='preview')await generate();if(id==='settings'){await click('account');await click('help');}};
+for(const id of ['home','preview','settings'])document.getElementById(id).onclick=async()=>{out.hidden=true;await seed();await load();if(id==='preview')await generate();if(id==='settings'){await click('account');await click('help');}};
 document.getElementById('run').onclick=async()=>{
  out.hidden=false;out.textContent='运行中…';let n=0;const ok=m=>{out.textContent+=`\n✓ ${m}`;n++;};
  try{
- seed();await load();const doc=frame.contentDocument,win=frame.contentWindow;
+ await seed();await load();const doc=frame.contentDocument,win=frame.contentWindow;
  check($('ruler').classList.contains('has-terrain'),'首页没有海拔');check($('ruler').querySelectorAll('.focus-tick').length===1,'指针重复');ok('首页只有一个高亮距离指针，真实路书显示海拔');
- const before=localStorage.getItem(libraryKey),initial=curve('ruler');
+ const before=await db.read(libraryKey),initial=curve('ruler');
  const svg=$('ruler').querySelector('svg'),height=svg.viewBox.baseVal.height,ys=[...svg.querySelectorAll('.ruler-anchor')].map(p=>+p.getAttribute('cy'));
  check(new Set(ys.map(Math.round)).size>2,'补给没有贴随高低');
  const points=initial.split(' ').map(p=>p.split(',').map(Number));
@@ -43,7 +46,7 @@ document.getElementById('run').onclick=async()=>{
  const axis=[...svg.querySelectorAll('.ruler-elevation-label')].map(p=>p.textContent).join();await click('zoom-in');
  check(curve('ruler')!==initial,'放大未改变曲线');check([...svg.querySelectorAll('.ruler-elevation-label')].map(p=>p.textContent).join()===axis,'缩放改变海拔基准');
  const slider=$('ruler').querySelector('[role=slider]');slider.dispatchEvent(new win.KeyboardEvent('keydown',{key:'End',bubbles:true}));await wait(400);
- check(slider.getAttribute('aria-valuenow')==='75000','键盘不能到终点');check(localStorage.getItem(libraryKey)===before,'浏览改变了补给');ok('缩放、键盘浏览保持纵轴一致且不改补给点');
+ check(slider.getAttribute('aria-valuenow')==='75000','键盘不能到终点');check(await db.read(libraryKey)===before,'浏览改变了补给');ok('缩放、键盘浏览保持纵轴一致且不改补给点');
  await click('fit');slider.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Home',bubbles:true}));await wait(400);slider.dispatchEvent(new win.KeyboardEvent('keydown',{key:'PageDown',bubbles:true}));await wait(400);await load();await generate();const homeHeight=$('ruler').querySelector('.ruler-viewport').clientHeight,previewHeight=$('fuel-chart').querySelector('.ruler-viewport').clientHeight;
  check(homeHeight===previewHeight,'首页和预览组件高度不同');const a=curve('ruler').split(' ').map(p=>p.split(',').map(Number)),b=curve('fuel-chart').split(' ').map(p=>p.split(',').map(Number));const at=(pts,x)=>{const i=pts.findIndex(p=>p[0]>=x);if(i<=0)return pts[0][1];const l=pts[i-1],r=pts[i];return l[1]+(r[1]-l[1])*(x-l[0])/(r[0]-l[0]);};for(let t=0;t<=1;t+=.05)check(Math.abs(at(a,24+t*($('ruler').clientWidth-48))-at(b,24+t*($('fuel-chart').clientWidth-48)))<.15,'首页与预览同路线曲线不一致');
  check($('generation-dialog').scrollHeight<=$('generation-dialog').clientHeight+2,'手机预览整页溢出');check($('fuel-save').getBoundingClientRect().bottom<=700,'保存按钮离屏');ok('首页和预览使用相同剖面，402×700保存按钮可见');
@@ -54,21 +57,21 @@ document.getElementById('run').onclick=async()=>{
  check($('help-dialog').querySelectorAll('.how-to li').length===3,'使用说明不是三步');check($('help-dialog').scrollHeight<=$('help-dialog').clientHeight+2,'设置说明溢出');ok('精简说明为三步，无实验诊断内容，手机面板不溢出');
  const toggle=$('haptics-toggle'),available=!toggle.disabled;
  check(available?toggle.checked:!toggle.checked,'触感初始状态不正确');check(available||$('ruler').querySelector('.haptic-surface').hidden,'不支持设备仍覆盖手势');
- if(available){toggle.checked=false;toggle.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));check(localStorage.getItem(hapticsKey)==='false','关闭没有保存');await load();await click('account');await click('help');check(!$('haptics-toggle').checked,'关闭未保持');}
+ if(available){toggle.checked=false;toggle.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));check(await db.read(hapticsKey)==='false','关闭没有保存');await load();await click('account');await click('help');check(!$('haptics-toggle').checked,'关闭未保持');}
  ok('触感支持时默认开启并可保存关闭；不支持时不遮挡浏览');
  $('help-dialog').close();
- const savedLibrary=localStorage.getItem(libraryKey);
+ const savedLibrary=await db.read(libraryKey);
  for(const {id:theme} of themes){
  await click('theme');
  [...$('theme-options').children].find(button=>button.dataset.themeID===theme).click();
  await wait(200);
- check(localStorage.getItem(themeKey)===theme,'视图没有保存');
+ check(await db.read(themeKey)===theme,'视图没有保存');
  const beforeEdit=$('ruler').querySelector('[role=slider]').getAttribute('aria-valuenow');
  const add={atlas:'.stage-add',ride:'.stage-add',score:'.tape-pads [data-slot=empty]',pit:'.pit-object',pocket:'.fan-focus'}[theme]??'#add';
  frame.contentDocument.querySelector(add).click();await wait(110);
  check($('composer').open&&$('supply-object').offsetHeight>0,`${theme}没有打开实物补给面板`);
  $('composer').close();await wait(100);
- check($('ruler').querySelector('[role=slider]').getAttribute('aria-valuenow')===beforeEdit&&localStorage.getItem(libraryKey)===savedLibrary,`${theme}取消补给后数据或光标变化`);
+ check($('ruler').querySelector('[role=slider]').getAttribute('aria-valuenow')===beforeEdit&&await db.read(libraryKey)===savedLibrary,`${theme}取消补给后数据或光标变化`);
  ok(`${theme}编辑和取消都不直接落点`);
  check(curve('ruler')===savedCurve,`${theme}切换时海拔线变化`);
  check(frame.contentDocument.documentElement.scrollWidth<=402,`${theme}横向溢出`);
@@ -95,10 +98,10 @@ document.getElementById('run').onclick=async()=>{
   check($('ruler').querySelector('.ruler-marker').getBoundingClientRect().height>=44,'补给点击区域过小');ok(`${theme}海拔距离尺布局与补给点击区域`);
  }
  }
- check(localStorage.getItem(libraryKey)===savedLibrary,'切换视图改变了计划数据');
+ check(await db.read(libraryKey)===savedLibrary,'切换视图改变了计划数据');
  ok('全部骑行视图共用同一份计划，不改写计划库');
 
- seed();localStorage.setItem(themeKey,'atlas');await load();
+ await seed();await db.setItem(themeKey,'atlas');await load();
  {
   const node=selector=>$('ride-stage').querySelector(selector),map=node('.atlas-map');
   const position=()=>Number(map.getAttribute('aria-valuenow'));
@@ -125,16 +128,16 @@ document.getElementById('run').onclick=async()=>{
  await click('theme');
  [...$('theme-options').children].find(b=>b.dataset.themeID==='pit').click();await wait(350);
  const stage=selector=>$('ride-stage').querySelector(selector);
- const stored=()=>activeEntry(loadLibrary(localStorage).library).plan.stops;
- const original=JSON.stringify(stored());
+ const stored=async()=>activeEntry(await storedLibrary()).plan.stops;
+ const original=JSON.stringify((await stored()));
  const settled=async condition=>{
   const end=Date.now()+3500;
-  while(!condition()&&Date.now()<end)await wait(40);
+  while(!await condition()&&Date.now()<end)await wait(40);
  };
  stage('.pit-action').click();
  check($('download').disabled,'动作尚未完成却能导出旧计划');
  stage('.pit-edit').click();await wait(1400);
- check($('composer').open&&JSON.stringify(stored())===original,'打开编辑器后装车台仍在后台写入');
+ check($('composer').open&&JSON.stringify((await stored()))===original,'打开编辑器后装车台仍在后台写入');
  $('composer').close();await wait(100);
  check(!$('download').disabled,'取消装入后下载未恢复');ok('切到编辑器时取消未完成的装入，下载始终对应当前计划');
  stage('.jersey button:nth-child(2)').click();
@@ -143,23 +146,23 @@ document.getElementById('run').onclick=async()=>{
  check(stage('.pit-metrics b').textContent==='75.0 km'&&stage('.pit-metrics span:last-child').textContent===$('ruler').querySelector('output small').textContent,'装车台与海拔尺读数不符');
  ok('装车台同步全程、当前里程和路书海拔');
  check(stage('.pit-action').dataset.action==='pour','水壶未提供倒水动作');
- stage('.pit-action').click();await settled(()=>stored().length===4);
- check(stored().length===4&&!stored().some(p=>p.distanceMeters===14500),'倒水没有移除所选水壶');
- await click('undo');check(JSON.stringify(stored())===original,'撤销没有恢复同一补给点');
+ stage('.pit-action').click();await settled(async()=>(await stored()).length===4);
+ check((await stored()).length===4&&!(await stored()).some(p=>p.distanceMeters===14500),'倒水没有移除所选水壶');
+ await click('undo');check(JSON.stringify((await stored()))===original,'撤销没有恢复同一补给点');
  ok('倒水移除与撤销保留其余站和原 ID');
  await settled(()=>stage('.pit-action').getAttribute('aria-disabled')==='false');
  stage('[data-fuel=gel]').click();
  check($('composer').open&&$('supply-object').dataset.action==='pack'&&$('stop-distance').value==='14.5','换类型没有在原地确认替换');
  $('composer').close();await wait(100);
- check(JSON.stringify(stored())===original,'取消替换不应改动补给');
+ check(JSON.stringify((await stored()))===original,'取消替换不应改动补给');
  stage('.pit-step button:last-child').click();stage('[data-fuel=gel]').click();
  check(stage('.pit-action').dataset.action==='pack','空位缺少封胶动作');
- stage('.pit-action').click();check(stored().length===5,'封胶动画开始前不应写入计划');
- await settled(()=>stored().length===6);
- check(stored().length===6&&stored().some(p=>p.kind==='gel'&&p.distanceMeters===14600),'封胶没有写入所选里程');
+ stage('.pit-action').click();check((await stored()).length===5,'封胶动画开始前不应写入计划');
+ await settled(async()=>(await stored()).length===6);
+ check((await stored()).length===6&&(await stored()).some(p=>p.kind==='gel'&&p.distanceMeters===14600),'封胶没有写入所选里程');
  await settled(()=>stage('.pit-action').dataset.action==='tear');
  check(stage('.pit-action').dataset.action==='tear','装入后缺少撕开动作');
- await click('undo');check(JSON.stringify(stored())===original,'撤销添加后原有补给点变化');
+ await click('undo');check(JSON.stringify((await stored()))===original,'撤销添加后原有补给点变化');
  ok('在空位封胶、切换为撕开移除并撤销添加');
 
  frame.style.width='320px';frame.style.height='568px';
@@ -178,29 +181,29 @@ document.getElementById('run').onclick=async()=>{
   await click('delete-stop');await wait(140);
   if(!frame.contentWindow.matchMedia('(prefers-reduced-motion: reduce)').matches){
    const box=stage('.pit-object').getBoundingClientRect();
-   check(box.top>=0&&box.bottom<=840&&$('composer').open&&$('supply-object').dataset.action==='pour'&&stored().length===5,'从编辑器移除时滚出了装车台');
+   check(box.top>=0&&box.bottom<=840&&$('composer').open&&$('supply-object').dataset.action==='pour'&&(await stored()).length===5,'从编辑器移除时滚出了装车台');
   }
-  await settled(()=>stored().length===4);await click('undo');
-  check(JSON.stringify(stored())===original,'编辑器移除后无法撤销');
+  await settled(async()=>(await stored()).length===4);await click('undo');
+  check(JSON.stringify((await stored()))===original,'编辑器移除后无法撤销');
   ok('桌面编辑器移除时保持装车台可见并能撤销');
  } finally {frame.style.width='';frame.style.height='';}
 
- storeLibrary(localStorage,loadLibrary({getItem:()=>null}).library);
- localStorage.setItem(themeKey,'atlas');await load();await settled(()=>stage('.atlas-metrics'));
+ await replaceLibrary(loadLibrary({getItem:()=>null}).library);
+ await db.setItem(themeKey,'atlas');await load();await settled(()=>stage('.atlas-metrics'));
  const metrics=stage('.atlas-metrics').children;
  check(metrics[1].textContent.includes('模拟海拔')&&metrics[1].textContent.includes('m')&&metrics[2].textContent.includes('%'),'默认示例缺少模拟海拔或坡度');
  ok('首次打开 75 km 示例能读到模拟海拔和坡度');
 
- seed();
- const lib=loadLibrary(localStorage).library;
+ await seed();
+ const lib=await storedLibrary();
  const loop=routePoints(Array.from({length:121},(_,i)=>{
   const t=2*Math.PI*i/120;
   return {latitude:23+.03*Math.sin(t),longitude:113+.065*Math.cos(t),elevationMeters:120+40*Math.cos(t)};
  }));
- storeLibrary(localStorage,setRoute(lib,lib.activePlanID,{...route,distanceMeters:74980,points:loop}));
- const unchanged=localStorage.getItem(libraryKey);
+ await replaceLibrary(setRoute(lib,lib.activePlanID,{...route,distanceMeters:74980,points:loop}));
+ const unchanged=await db.read(libraryKey);
  for(const theme of ['atlas','journal']){
-  localStorage.setItem(themeKey,theme);await load();
+  await db.setItem(themeKey,theme);await load();
   await settled(()=>stage('[data-end=finish]')?.offsetWidth);
   const start=stage('[data-end=start]'),finish=stage('[data-end=finish]');
   const a=start.getBoundingClientRect(),b=finish.getBoundingClientRect();
@@ -209,7 +212,7 @@ document.getElementById('run').onclick=async()=>{
    button.click();await wait(80);
    check(+$('ruler').querySelector('.ruler-scroll').getAttribute('aria-valuenow')===at&&button.getAttribute('aria-pressed')==='true','起终点没有选中相应里程');
   }
-  check(localStorage.getItem(libraryKey)===unchanged,'选择起终点改写了计划');
+  check(await db.read(libraryKey)===unchanged,'选择起终点改写了计划');
   ok(theme+' 环线首尾重合且各有补给，仍能分别点选 0 和 75 km');
  }
  out.textContent+=`\n全部通过：${n} 项。`;
