@@ -17,7 +17,7 @@ const route={source:'igpsport-cn',id:'21',title:'合成山路',author:'Synthetic
 function seed(){
  let lib=loadLibrary({getItem:()=>null},'2026-11-18').library;
  lib=createPlan(lib,{name:'周末山路',rideDate:'2026-11-18',totalDistanceMeters:75000});
- lib=updatePlan(lib,{...activeEntry(lib).plan,stops:[0,14500,31600,51100,75000].map((distanceMeters,i)=>({id:newID(),distanceMeters,kind:i===1?'water':'gel',name:'',reminder:i===1?'喝水':'吃胶'}))});
+ lib=updatePlan(lib,{...activeEntry(lib).plan,stops:[0,14500,31600,51100,75000].map((distanceMeters,i)=>({id:newID(),distanceMeters,kind:i===1?'water':'gel',name:'',reminder:i===1?'喝水':'补一支能量胶'}))});
  lib=setRoute(lib,lib.activePlanID,route);storeLibrary(localStorage,lib);
  storeProfile(localStorage,{sex:'female',ageYears:30,heightCm:170,weightKg:70,ftpWatts:250});
  storeGels(localStorage,{version:1,items:[{id:newID(),name:'我的能量胶',carbsGrams:45}]});localStorage.removeItem(hapticsKey);
@@ -63,10 +63,17 @@ document.getElementById('run').onclick=async()=>{
  [...$('theme-options').children].find(button=>button.dataset.themeID===theme).click();
  await wait(200);
  check(localStorage.getItem(themeKey)===theme,'视图没有保存');
+ const beforeEdit=$('ruler').querySelector('[role=slider]').getAttribute('aria-valuenow');
+ const add={atlas:'.stage-add',ride:'.stage-add',score:'.tape-pads [data-slot=empty]',pit:'.pit-object',pocket:'.fan-focus'}[theme]??'#add';
+ frame.contentDocument.querySelector(add).click();await wait(110);
+ check($('composer').open&&$('supply-object').offsetHeight>0,`${theme}没有打开实物补给面板`);
+ $('composer').close();await wait(100);
+ check($('ruler').querySelector('[role=slider]').getAttribute('aria-valuenow')===beforeEdit&&localStorage.getItem(libraryKey)===savedLibrary,`${theme}取消补给后数据或光标变化`);
+ ok(`${theme}编辑和取消都不直接落点`);
  check(curve('ruler')===savedCurve,`${theme}切换时海拔线变化`);
  check(frame.contentDocument.documentElement.scrollWidth<=402,`${theme}横向溢出`);
  const color=frame.contentWindow.getComputedStyle($('ruler').querySelector('.ruler-profile')).stroke;check(color!=='none',`${theme}曲线缺色`);
- if(['atlas','ride'].includes(theme)){
+ if(theme==='ride'){
   const footer=$('ride-stage').querySelector('.motion-footer');
   check(footer&&!footer.querySelector('canvas, [role="slider"]'),`${theme}播放区重复绘制海拔图`);
   check(['back','play','next'].every(key=>footer.querySelector(`[data-${key}]`))&&footer.querySelector('.stage-add'),`${theme}播放或补给操作缺失`);
@@ -77,12 +84,45 @@ document.getElementById('run').onclick=async()=>{
   const edit=$('detail-edit').getBoundingClientRect();
   check(edit.height>=44&&edit.bottom<=frame.contentDocument.querySelector('.send-dock').getBoundingClientRect().top,`${theme}选中站点无法在首屏编辑`);
  }
- check($('ruler').querySelector('.ruler-marker').getBoundingClientRect().height>=44,'补给点击区域过小');ok(`${theme}海拔距离尺布局与补给点击区域`);
+ if(theme==='atlas'){
+  const node=selector=>$('ride-stage').querySelector(selector),map=node('.atlas-map');
+  const position=()=>Number(map.getAttribute('aria-valuenow'));
+  check(!$('ruler').offsetWidth&&map.clientHeight>150&&node('.stage-add').getBoundingClientRect().bottom<=700,'手机上沙盘与海拔尺重复或主操作出屏');
+  check(position()===37500&&node('.atlas-metrics').textContent.includes('坡度'),'隐藏距离尺改变了里程或海拔信息缺失');
+  check(['back','play','next','out','in','profile','map'].every(key=>node('[data-'+key+']').getBoundingClientRect().height>=44),'沙盘触控按钮缺失或过小');
+  ok('沙盘独立首屏和触控区域');
+ }else{
+  check($('ruler').querySelector('.ruler-marker').getBoundingClientRect().height>=44,'补给点击区域过小');ok(`${theme}海拔距离尺布局与补给点击区域`);
+ }
  }
  check(localStorage.getItem(libraryKey)===savedLibrary,'切换视图改变了计划数据');
  ok('全部骑行视图共用同一份计划，不改写计划库');
 
- seed();await load();await click('theme');
+ seed();localStorage.setItem(themeKey,'atlas');await load();
+ {
+  const node=selector=>$('ride-stage').querySelector(selector),map=node('.atlas-map');
+  const position=()=>Number(map.getAttribute('aria-valuenow'));
+  check(position()===37500,'首次进入沙盘跳到了终点');
+  node('[data-back]').click();const meter=position();node('.stage-add').click();
+  check($('composer').open&&$('composer-title').textContent.includes('编辑')&&Number($('stop-distance').value)*1000===meter,'有站时添加入口跳到别处');
+  $('composer').close();await wait(120);check(position()===meter,'取消编辑后里程变化');
+  node('[data-profile]').click();await wait(590);
+  check(position()===meter&&node('[data-profile]').getAttribute('aria-pressed')==='true','剖面没有沿用沙盘里程');
+  node('[data-in]').click();node('.stage-add').click();
+  $('composer').close();await wait(90);
+  check(node('[data-out]').disabled&&node('.atlas-home').hidden,'进入编辑器打断放大后，缩放按钮与画面不一致');
+  node('[data-in]').click();await wait(410);
+  check(!node('.atlas-home').hidden&&position()===meter,'局部放大改变里程');
+  node('.atlas-list').click();await wait(80);
+  const entries=$('atlas-list').querySelectorAll('.atlas-stations button');entries[entries.length-1].click();await wait(390);
+  check(position()===75000,'沿途补给列表不能定位终点');
+  node('.atlas-home').click();node('[data-map]').click();await wait(590);
+  check(position()===75000,'返回沙盘丢失位置');
+  map.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{key:'Home',bubbles:true}));
+  check(position()===0,'键盘无法定位起点');
+  ok('沙盘首屏、剖面、全览、沿途选站和原位编辑');
+ }
+ await click('theme');
  [...$('theme-options').children].find(b=>b.dataset.themeID==='pit').click();await wait(350);
  const stage=selector=>$('ride-stage').querySelector(selector);
  const stored=()=>activeEntry(loadLibrary(localStorage).library).plan.stops;
@@ -91,8 +131,15 @@ document.getElementById('run').onclick=async()=>{
   const end=Date.now()+3500;
   while(!condition()&&Date.now()<end)await wait(40);
  };
+ stage('.pit-action').click();
+ check($('download').disabled,'动作尚未完成却能导出旧计划');
+ stage('.pit-edit').click();await wait(1400);
+ check($('composer').open&&JSON.stringify(stored())===original,'打开编辑器后装车台仍在后台写入');
+ $('composer').close();await wait(100);
+ check(!$('download').disabled,'取消装入后下载未恢复');ok('切到编辑器时取消未完成的装入，下载始终对应当前计划');
  stage('.jersey button:nth-child(2)').click();
  check(stage('.pit-strip').getAttribute('aria-valuenow')==='14500','口袋未选中水壶的准确里程');
+ check(!$('total-label').offsetWidth&&stage('.pit-metrics b').offsetWidth,'装车台总里程重复或不可见');
  check(stage('.pit-metrics b').textContent==='75.0 km'&&stage('.pit-metrics span:last-child').textContent===$('ruler').querySelector('output small').textContent,'装车台与海拔尺读数不符');
  ok('装车台同步全程、当前里程和路书海拔');
  check(stage('.pit-action').dataset.action==='pour','水壶未提供倒水动作');
@@ -102,13 +149,28 @@ document.getElementById('run').onclick=async()=>{
  ok('倒水移除与撤销保留其余站和原 ID');
  await settled(()=>stage('.pit-action').getAttribute('aria-disabled')==='false');
  stage('[data-fuel=gel]').click();
+ check($('composer').open&&$('supply-object').dataset.action==='pack'&&$('stop-distance').value==='14.5','换类型没有在原地确认替换');
+ $('composer').close();await wait(100);
+ check(JSON.stringify(stored())===original,'取消替换不应改动补给');
+ stage('.pit-step button:last-child').click();stage('[data-fuel=gel]').click();
  check(stage('.pit-action').dataset.action==='pack','空位缺少封胶动作');
- stage('.pit-action').click();check(stored().length===6,'封胶没有写入计划');
+ stage('.pit-action').click();check(stored().length===5,'封胶动画开始前不应写入计划');
+ await settled(()=>stored().length===6);
+ check(stored().length===6&&stored().some(p=>p.kind==='gel'&&p.distanceMeters===14600),'封胶没有写入所选里程');
  await settled(()=>stage('.pit-action').dataset.action==='tear');
  check(stage('.pit-action').dataset.action==='tear','装入后缺少撕开动作');
  await click('undo');check(JSON.stringify(stored())===original,'撤销添加后原有补给点变化');
  ok('在空位封胶、切换为撕开移除并撤销添加');
 
+ frame.style.width='320px';frame.style.height='568px';
+ try {
+  await wait(240);
+  stage('.jersey button[aria-label^="31.6"]').click();
+  const note=stage('.pit-edit span'),step=stage('.pit-step button').getBoundingClientRect();
+  check(note.textContent==='补一支能量胶'&&note.scrollWidth<=note.clientWidth,'装车台截断六字提醒');
+  check(step.width>=44&&step.height>=44&&step.bottom<=stage('.pit-tools').getBoundingClientRect().top,'手机里程按钮过小或重叠');
+  ok('320 像素宽度下装车台短提醒完整，里程按钮可触达');
+ } finally {frame.style.width='';frame.style.height='';}
  frame.style.width='1280px';frame.style.height='840px';
  try {
   await load();await settled(()=>stage('.jersey button'));
@@ -116,7 +178,7 @@ document.getElementById('run').onclick=async()=>{
   await click('delete-stop');await wait(140);
   if(!frame.contentWindow.matchMedia('(prefers-reduced-motion: reduce)').matches){
    const box=stage('.pit-object').getBoundingClientRect();
-   check(box.top>=0&&box.bottom<=840&&stage('.pit-action').getAttribute('aria-disabled')==='true','从编辑器移除时滚出了装车台');
+   check(box.top>=0&&box.bottom<=840&&$('composer').open&&$('supply-object').dataset.action==='pour'&&stored().length===5,'从编辑器移除时滚出了装车台');
   }
   await settled(()=>stored().length===4);await click('undo');
   check(JSON.stringify(stored())===original,'编辑器移除后无法撤销');

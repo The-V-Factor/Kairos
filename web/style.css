@@ -323,23 +323,13 @@ h1 { font-size: 34px; letter-spacing: -1.3px; font-weight: 750; margin: 0; line-
 .sheet-header > button:last-child { color: var(--accent); font-size: 15px; font-weight: 650; min-width: 56px; min-height: 44px; }
 .sheet-header .header-spacer { width: 44px; }
 .sheet-body { padding: 20px 24px 32px; }
-.fuel-hero { display: flex; align-items: center; gap: 24px; min-height: 120px; }
-.hero-art { width: 74px; display: grid; place-items: center; flex-shrink: 0; }
-.hero-art .fuel-art { width: 64px; height: 100px; }
-.hero-fields { flex: 1; min-width: 0; }
 label { display: block; font-size: 12px; color: var(--muted); }
 input { font-size: 20px; min-width: 0; width: 100%; background: none; color: var(--ink); border: 0; border-bottom: 1px solid var(--input-line); border-radius: 0; padding: 8px 0 12px; font-weight: 600; }
 input::placeholder { color: var(--muted); font-size: 17px; font-weight: 400; }
-.hero-fields label + label { margin-top: 14px; }
-.fuel-types { display: flex; gap: 8px; margin-top: 26px; }
-.fuel-types button { display: flex; flex: 1; flex-direction: column; justify-content: center; align-items: center; gap: 6px; min-height: 78px; border: 1px solid transparent; border-radius: 16px; font-size: 12px; }
-.fuel-types button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--selected); font-weight: 700; }
-.type-art .fuel-art { width: 20px; height: 30px; }
 .delete-in-editor { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--danger); width: 100%; min-height: 44px; margin-top: 20px; font-size: 13px; }
 .delete-in-editor .icon { width: 18px; height: 18px; }
 .distance-input { display: flex; align-items: center; gap: 12px; }
 .distance-input input { color: var(--accent); font-variant-numeric: tabular-nums; }
-.position-editor { margin-bottom: 20px; }
 .muted { color: var(--muted); font-size: 12px; line-height: 1.7; }
 .help-sheet { max-height: 88dvh; }
 .help-body { font-size: 13px; line-height: 1.8; }
@@ -381,6 +371,6 @@ dd { margin-left: 0; overflow-wrap: anywhere; }
 .library-sheet.keyboard-open { --plan-row: 32px; --plan-header: 36px; }
 .library-sheet.keyboard-open .sheet-grabber { display: none; }
 .library-sheet.keyboard-open .plan-sections button { min-height: 32px; }
-@media (max-width: 359px) { .masthead { padding-inline: 18px; } main, .dock-content { padding-inline: 18px; } h1 { font-size: 30px; } .plan-meta { font-size: 12px; } .plan-sections { margin-inline: 18px; } .calendar-grid button { width: 34px; height: 38px; } .ruler-controls { font-size: 10px; } .ruler-controls button { min-width: 34px; } .fuel-hero { gap: 16px; } .sheet-body { padding-inline: 18px; } .add-fuel { gap: 4px; padding-inline: 10px; } }
+@media (max-width: 359px) { .masthead { padding-inline: 18px; } main, .dock-content { padding-inline: 18px; } h1 { font-size: 30px; } .plan-meta { font-size: 12px; } .plan-sections { margin-inline: 18px; } .calendar-grid button { width: 34px; height: 38px; } .ruler-controls { font-size: 10px; } .ruler-controls button { min-width: 34px; } .sheet-body { padding-inline: 18px; } .add-fuel { gap: 4px; padding-inline: 10px; } }
 @media (min-width: 700px) { .masthead { padding-top: 28px; } main { padding-top: 32px; } .sheet { margin-bottom: 20px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } .stop.removing .fuel-art { transform: none; } }

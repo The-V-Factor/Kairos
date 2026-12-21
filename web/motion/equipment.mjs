@@ -72,19 +72,22 @@ export function material(kind, removing) {
 }
 
 export const actions = {
-  fill: ['装水加入', '上滑灌水'],
-  pour: ['倒水移除', '下滑倒水'],
-  pack: ['封胶加入', '下滑封口'],
-  tear: ['撕开移除', '右滑撕开封条'],
-  attach: ['挂上标签', '下滑挂上标签'],
-  detach: ['摘下移除', '下滑摘下标签'],
+  fill: { button: '装水加入', label: '装入', active: '装水' },
+  pour: { button: '倒水移除', label: '倒掉', active: '倒水', remove: true },
+  pack: { button: '封胶加入', label: '装入', active: '封装' },
+  tear: { button: '撕开移除', label: '撕开', active: '撕开', remove: true },
+  attach: { button: '挂上标签', label: '挂上', active: '挂上' },
+  detach: { button: '摘下移除', label: '摘下', active: '摘下', remove: true },
 };
 
-function tag(c, action, u) {
+function tag(c, action, u, angle = 0.29) {
   const move = action === 'attach' ? 1 - u : action === 'detach' ? u : 0;
   c.save();
-  c.translate(0, move * 153);
-  c.rotate(0.29 + sin(move * PI) * 0.4);
+  c.rotate(angle);
+  if (action === 'detach') {
+    c.translate(move * 165, 0);
+    c.rotate(move * 0.38);
+  } else c.translate(0, move * 153);
   c.globalAlpha *= 1 - fade(move, 0.6, 1);
   art(
     c,
@@ -474,7 +477,7 @@ function outgoing(c, t, a, flow, T, ground) {
   if (flow <= 0.0001) return;
   // A trickle leaves at the lower lip. Under pressure the stream widens
   // inwards, rather than starting above the free surface.
-  const outlet = -65 + 31 * sqrt(flow);
+  const outlet = 65 - 31 * sqrt(flow);
   const x = sin(a) * 172 + outlet * cos(a),
     y = -172 * cos(a) + outlet * sin(a);
   const dx = sin(a) * (74 + 48 * flow),
@@ -513,7 +516,7 @@ function drawBottle(c, t, act, angle = 0, slosh = 0.08, T = 0, ground = Infinity
     remove = act === 'pour';
   const lift = add ? fade(t, 0.008, 0.215) - fade(t, 0.805, 0.995) : remove ? fade(t, 0, 0.155) : 0;
   const { a, f, surface, flux } = liquidState(t, act, angle);
-  const sx = remove ? 76 * fade(t, 0.19, 0.55) : 0,
+  const sx = remove ? -76 * fade(t, 0.19, 0.55) : 0,
     sy = remove ? -26 * fade(t, 0.19, 0.64) : 0;
   const wobble = clamp(slosh + sin(t * 36) * flux * 0.92, -1.25, 1.25);
   c.save();
@@ -536,7 +539,7 @@ function drawBottle(c, t, act, angle = 0, slosh = 0.08, T = 0, ground = Infinity
   }
   c.save();
   if (remove) {
-    c.rotate(-a);
+    c.rotate(-a * lift);
     c.translate(-sx * lift, -sy * lift);
     c.globalAlpha *= 1 - fade(t, 0.19, 0.345);
   }
@@ -575,8 +578,8 @@ export function drawProduct(
     c.save();
     if (act === 'pack') c.globalAlpha *= 0.085 + 0.915 * fade(t, 0.02, 0.43);
     if (act === 'pour') {
-      c.translate(76 * fade(t, 0.19, 0.55), 48 * fade(t, 0.12, 0.4));
-      c.rotate(-1.6 * fade(t, 0.08, 0.55));
+      c.translate(-76 * fade(t, 0.19, 0.55), 48 * fade(t, 0.12, 0.4));
+      c.rotate(1.6 * fade(t, 0.08, 0.55));
       c.globalAlpha *= 1 - 0.55 * fade(t, 0.1, 0.42);
     }
     blobShadow(c, 23, 48, 177, 294, '#2c1b1254', a - 0.04);
@@ -588,7 +591,7 @@ export function drawProduct(
     c.rotate(a);
     drawGel(c, t, act, sway);
   } else if (kind === 'water') drawBottle(c, t, act, a, sway, tick, (ground - y) / z);
-  else tag(c, act, t);
+  else tag(c, act, t, act === 'idle' ? 0.29 : a);
   c.restore();
 }
 export function iconShot(c, kind, x, y, h, a = 0, shadow = false) {

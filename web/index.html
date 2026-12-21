@@ -40,7 +40,7 @@
         </section>
         <h2 class="itinerary-heading">沿途补给 <small id="stop-count"></small></h2>
         <div id="stops" class="itinerary" aria-label="沿途补给点"></div>
-        <div id="empty" class="empty" hidden><p>在距离尺上选一个位置，添加第一个补给点。</p></div>
+        <div id="empty" class="empty" hidden><p>选一个里程，添加第一个补给点。</p></div>
         <p class="finish-note"><span aria-hidden="true">∞</span>骑至计划终点后，可继续骑行。</p>
         </div>
         <aside class="ride-inspector" aria-label="当前补给">
@@ -92,16 +92,36 @@
   </main>
     </div>
 
+    <dialog id="atlas-list" class="sheet" aria-labelledby="atlas-list-title">
+      <div class="sheet-grabber" aria-hidden="true"><i></i></div>
+      <div class="sheet-header"><h2 id="atlas-list-title">沿途补给</h2><button class="icon-button" type="button" data-close aria-label="关闭沿途补给"><span data-icon="close"></span></button></div>
+      <div class="atlas-stations"></div>
+    </dialog>
+
     <dialog id="composer" class="sheet" aria-labelledby="composer-title">
       <div class="sheet-grabber" aria-hidden="true"><i></i></div>
       <form id="fuel-form" novalidate>
-        <div class="sheet-header"><button class="icon-button" type="button" data-close aria-label="取消补给编辑"><span data-icon="close"></span></button><h2 id="composer-title"></h2><button id="save-stop" type="submit">添加</button></div>
-        <div class="sheet-body">
-          <div id="edit-position" class="position-editor" hidden><label for="stop-distance">距出发里程</label><div class="distance-input ui-value"><input id="stop-distance" type="text" inputmode="decimal" autocomplete="off"><select class="ui-unit-select" id="stop-unit" aria-label="补给距离单位"><option value="km">km</option><option value="m">m</option></select></div></div>
-          <div class="fuel-hero"><div id="hero-art" class="hero-art"></div><div class="hero-fields"><label id="custom-name-field" hidden>补给名称<input id="stop-name" class="ui-input" type="text" maxlength="80" placeholder="例如巧克力" autocomplete="off"></label><label>手表提示<input id="stop-reminder" class="ui-input" type="text" maxlength="160" autocomplete="off"></label></div></div>
-          <div class="fuel-types" role="group" aria-label="补给类型"><button type="button" data-kind="water"><span class="type-art"></span><span>水</span></button><button type="button" data-kind="gel"><span class="type-art"></span><span>胶</span></button><button type="button" data-kind="custom"><span class="type-art"></span><span>自定义</span></button></div>
-          <p id="fuel-error" class="notice" role="status" hidden></p>
-          <button id="delete-stop" class="delete-in-editor" type="button" hidden><span data-icon="trash"></span>删除这个补给点</button>
+        <div class="sheet-header"><h2 id="composer-title"></h2><button class="icon-button" type="button" data-close aria-label="取消补给编辑"><span data-icon="close"></span></button></div>
+        <div class="fuel-types" role="group" aria-label="补给类型">
+          <button type="button" data-kind="water">水</button>
+          <button type="button" data-kind="gel">能量胶</button>
+          <button type="button" data-kind="custom">自定义</button>
+        </div>
+        <div class="supply-desk">
+          <canvas id="supply-object" role="img"></canvas>
+          <div id="edit-position">
+            <label for="stop-distance">补给里程</label>
+            <div><input id="stop-distance" type="text" inputmode="decimal" autocomplete="off"><select id="stop-unit" aria-label="补给距离单位"><option value="km">km</option><option value="m">m</option></select></div>
+            <div class="supply-steps"><button type="button" aria-label="减少补给里程">−</button><button type="button" aria-label="增加补给里程">+</button></div>
+          </div>
+          <span id="supply-hint"></span>
+        </div>
+        <label class="supply-field" id="custom-name-field" hidden>补给名称<input id="stop-name" type="text" maxlength="80" placeholder="例如巧克力" autocomplete="off"><span data-icon="pencil"></span></label>
+        <label class="supply-field">手表提醒<input id="stop-reminder" type="text" maxlength="160" placeholder="填写手表提醒" autocomplete="off"><span data-icon="pencil"></span></label>
+        <p id="fuel-error" role="status" hidden></p>
+        <div class="supply-actions">
+          <button id="delete-stop" type="button" hidden></button>
+          <button id="save-stop" type="submit"><span></span><small></small></button>
         </div>
       </form>
     </dialog>

@@ -43,6 +43,9 @@ export class DistanceRuler {
     this.direction = 0;
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
     this.scroll.addEventListener('scroll', () => {
+      // A scroll queued before switching views may arrive after the ruler is
+      // hidden. Its zero scroll extent is not the end of the route.
+      if (!this.width) return;
       // Browsers may quantize scrollLeft to pixels; do not shift an exact programmatic position.
       if (Math.abs(this.scroll.scrollLeft - this.appliedOffset) < .01) return;
       this.transition = null;

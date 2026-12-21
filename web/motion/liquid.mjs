@@ -13,22 +13,24 @@ const sections = (() => {
   }
   return list;
 })();
+export const upright = (angle, t) => angle * (1 - fade(t, 0.015, 0.24));
+
 export function liquidState(t, action, angle = 0) {
   const fill = action === 'fill',
     pour = action === 'pour';
   const tip = (p) =>
-    -1.08 * fade(p, 0.068, 0.346) -
-    0.79 * fade(p, 0.245, 0.78) -
-    0.36 * fade(p, 0.69, 0.875) +
+    1.08 * fade(p, 0.068, 0.346) +
+    0.79 * fade(p, 0.245, 0.78) +
+    0.36 * fade(p, 0.69, 0.875) -
     0.07 * fade(p, 0.86, 0.94);
-  const a = (pour ? tip(t) : 0) + angle * (1 - fade(t, 0.015, 0.24));
+  const a = (pour ? tip(t) : 0) + upright(angle, t);
   const s = sin(a),
     c = cos(a),
     lag = tip(t - 0.136),
     ls = sin(lag),
     lc = cos(lag);
   // The delayed angle allows the pour to drain through the lower lip over time.
-  const lip = -175 * lc - 65 * ls;
+  const lip = -175 * lc + 65 * ls;
   let total = 0,
     retained = 0;
   layers.fill(0);
@@ -55,7 +57,7 @@ export function liquidState(t, action, angle = 0) {
     }
     volume -= layers[i];
   }
-  const head = clamp((-175 * c - 64 * s - surface) / 42);
+  const head = clamp((-175 * c + 64 * s - surface) / 42);
   const flux = pour
     ? fade(t, 0.247, 0.423) * sqrt(head) * (0.8 + 0.2 * sin(t * PI)) * (1 - fade(t, 0.688, 0.883))
     : fill

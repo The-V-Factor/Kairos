@@ -3,7 +3,6 @@ import { abs, min, round, clearCanvas, yg, disk, mark, press } from './canvas.mj
 import { icon } from '../artwork.mjs';
 import { distanceLabel, roundedMeters } from '../workout.mjs';
 import { elevationAt, visibleTerrain } from '../terrain.mjs';
-import { actions, material } from './equipment.mjs';
 
 export function altitude(profile, at) {
   const y = elevationAt(profile, at);
@@ -19,7 +18,7 @@ export function stepAt(at, coarse = false) {
   return at >= 1000 ? (coarse ? 1000 : 100) : coarse ? 10 : 0.1;
 }
 
-export function scrub(el, s, pad = 10) {
+export function sliderKeys(el, s) {
   el.setAttribute('role', 'slider');
   el.setAttribute('aria-valuemin', 0);
   el.setAttribute('aria-valuemax', s.total);
@@ -39,6 +38,10 @@ export function scrub(el, s, pad = 10) {
       s.pick(to[e.key]);
     }
   };
+}
+
+export function scrub(el, s, pad = 10) {
+  sliderKeys(el, s);
   function move(h, dx, snap) {
     const x = h.x + dx,
       pixels = (h.w - 2 * pad) / s.total,
@@ -147,28 +150,17 @@ export function stageFooter(s, playText, actionText) {
   const footer = document.createElement('div');
   footer.className = 'motion-footer';
   footer.innerHTML = `<div class="motion-transport"></div>
- <div class="stage-actions">
-   <button type="button" class="stage-edit">${icon('pencil')}<span></span></button>
-   <button type="button" class="stage-remove"></button>
-   <button type="button" class="stage-add" aria-label="添加补给">${icon('plus')}</button>
- </div>`;
+ <div class="stage-actions"><button type="button" class="stage-add"></button></div>`;
   s.root.append(footer);
-  const edit = footer.querySelector('.stage-edit'),
-    del = footer.querySelector('.stage-remove'),
-    add = footer.querySelector('.stage-add');
+  const button = footer.querySelector('.stage-add');
   const renderPlay = transport(s, playText, actionText);
-  edit.onclick = () => s.edit();
-  del.onclick = () => s.remove();
-  add.onclick = () => s.newStop();
+  button.onclick = () => s.edit();
   return () => {
     renderPlay();
-    edit.hidden = del.hidden = !s.stop;
-    if (s.stop) {
-      edit.querySelector('span').textContent = s.stop.reminder;
-      edit.setAttribute('aria-label', '编辑' + s.stop.reminder);
-      del.textContent = actions[material(s.stop.kind, true)][0];
-    }
-    add.classList.toggle('labeled', !s.stop);
+    if (button.dataset.occupied === String(!!s.stop)) return;
+    button.dataset.occupied = String(!!s.stop);
+    button.innerHTML = s.stop ? icon('pencil') + '编辑补给' : icon('plus') + '补给';
+    button.setAttribute('aria-label', s.stop ? '编辑补给' : '添加补给');
   };
 }
 

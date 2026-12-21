@@ -17,7 +17,6 @@ import {
 } from './canvas.mjs';
 
 import { distanceLabel, roundedMeters } from '../workout.mjs';
-import { actions, material } from './equipment.mjs';
 import { playback, scrub, transport, updateSlider } from './controls.mjs';
 
 function tapeDisplay(canvas, u, live, phase, tapeFrame, count) {
@@ -114,7 +113,7 @@ export function soundtrack(s) {
   root.innerHTML = `<div class="tape-deck">
    <div class="tape-heading"><strong>KI–15</strong><span>RIDE SEQUENCER</span><i></i></div>
    <canvas class="tape-cassette" aria-label="拖动磁带选择里程"></canvas>
-   <div class="tape-display"><div class="odometer"><b></b><small></small></div><button type="button" data-edit></button><button type="button" data-remove></button></div>
+   <div class="tape-display"><div class="odometer"><b></b><small></small></div><button type="button" data-edit></button></div>
    <div class="tape-keys"><button type="button" data-sound aria-pressed="false">声音关</button><div class="motion-transport"></div></div>
    <div class="tape-pads" role="group" aria-label="分段补给键"></div>
    <div class="tape-type"><span>空键添加，彩键选站</span><button type="button" data-fuel="water" aria-pressed="true">水壶</button><button type="button" data-fuel="gel" aria-pressed="false">能量胶</button></div>
@@ -173,10 +172,8 @@ export function soundtrack(s) {
   };
   const clock = playback(s, (stop) => tone(stop.kind)),
     play = transport(s, '播放', '播放乐谱');
-  const edit = root.querySelector('[data-edit]'),
-    remove = root.querySelector('[data-remove]');
-  edit.onclick = () => s.edit();
-  remove.onclick = () => s.remove();
+  const edit = root.querySelector('[data-edit]');
+  edit.onclick = () => s.edit(s.stop ? undefined : instrument);
   scrub(tape, s);
   const pads = root.querySelector('.tape-pads');
   const count = min(15, round(s.total * 10) + 1);
@@ -193,9 +190,7 @@ export function soundtrack(s) {
         s.pick(p.distanceMeters);
         tone(p.kind);
       } else {
-        const at = atKey(i);
-        s.pick(at);
-        if (s.add(instrument, at)) tone(instrument);
+        s.edit(instrument, atKey(i));
       }
     };
     pads.append(node);
@@ -212,8 +207,6 @@ export function soundtrack(s) {
     root.querySelector('.odometer b').textContent = d;
     root.querySelector('.odometer small').textContent = u;
     edit.textContent = s.stop ? s.stop.reminder + ' ↗' : '＋ 添加补给';
-    remove.hidden = !s.stop;
-    if (s.stop) remove.textContent = actions[material(s.stop.kind, true)][0];
     play();
     updateSlider(tape, s.at);
     keys.forEach((b, i) => {

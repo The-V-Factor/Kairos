@@ -52,15 +52,61 @@
 .itinerary-heading { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .itinerary-heading small, #detail-index, #detail-type { font: 500 12px/1.3 ui-monospace, Menlo, monospace; letter-spacing: .07em; color: var(--muted); }
 .stop-distance { font-family: var(--reading-face); }
-#composer { border: 1px solid var(--line); border-radius: max(var(--panel-radius), 12px); }
+/* One physical worktop in every riding view. */
+#composer {
+  color-scheme: light; --ink: #133129; --surface: #f3efe5; --muted: #426058; --accent: #17695e; --line: #15332925;
+  --pad: clamp(16px, 5vw, 24px); max-width: 510px; border-radius: 28px; padding-bottom: 16px;
+}
+#composer .sheet-grabber i { height: 4px; background: #19382f40; }
+#composer .sheet-header { background: var(--surface); padding: 0 0 6px; z-index: 3; }
+#composer .sheet-header h2 { color: var(--ink); font-size: 20px; }
+#composer .icon-button { color: var(--ink); min-width: 44px; margin-right: -10px; }
+#composer .icon { width: 22px; height: 22px; }
+#fuel-form { padding: 0 var(--pad); }
+.fuel-types, .supply-actions { display: flex; gap: 6px; }
+.fuel-types button { display: flex; justify-content: center; align-items: center; gap: 6px; border-radius: 30px; min-height: 44px; flex: 1; font-size: 14px; font-weight: 620; box-shadow: inset 0 0 0 1px #15473940; }
+.fuel-types button::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #00a3b8; }
+.fuel-types [data-kind=gel]::before { background: #f65839; }
+.fuel-types [data-kind=custom]::before { background: #e99a12; }
+.fuel-types [aria-pressed=true] { color: #fff; background: #17372e; }
+.fuel-types [aria-pressed=true][data-kind=water]::before { background: #69e8ed; }
+.supply-desk { position: relative; height: clamp(172px,33svh,311px); margin: 0 calc(-1 * var(--pad)); background: radial-gradient(43% 57% at 70% 50%,#fffdf5 35%,transparent); isolation: isolate; user-select: none; -webkit-user-select: none; }
+#supply-object { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#supply-object:active { cursor: grabbing; }
+#supply-object.inactive { cursor: default; touch-action: pan-y; }
+#edit-position { position: absolute; top: 50%; left: var(--pad); transform: translateY(-50%); width: 34%; }
+#edit-position label { color: var(--ink); font-weight: 630; margin-bottom: 2px; }
+#edit-position > div { display: flex; align-items: baseline; }
+#stop-distance { width: calc(var(--digits) * .415em); max-width: calc(100% - 32px); padding: 0; font: 700 min(15vw,8svh,calc(242px / var(--digits)))/1 'DIN Condensed','Avenir Next Condensed','Arial Narrow',sans-serif; letter-spacing: -.025em; border: 0; }
+@supports (field-sizing: content) {
+  #stop-distance { field-sizing: content; width: auto; padding-right: 4px; min-width: .45em; }
+}
+#stop-unit { appearance: none; -webkit-appearance: none; padding: 0; background: none; border: none; color: inherit; font-size: 17px; font-weight: 700; height: 44px; min-width: 32px; }
+.supply-steps { gap: 7px; margin-top: 10px; }
+.supply-steps button { width: 44px; height: 44px; border: 1px solid #15473955; border-radius: 50%; font-size: 24px; }
+#supply-hint { position: absolute; bottom: 10px; left: var(--pad); font: 620 12px system-ui,sans-serif; color: var(--muted); }
+.supply-field { display: flex; align-items: center; gap: 14px; border-block: 1px solid var(--line); min-height: 54px; font-size: 13px; font-weight: 620; }
+.supply-field + .supply-field { margin-top: -1px; }
+.supply-field input { min-width: 0; flex: 1; height: 46px; font-size: 16px; padding: 0; border: 0; font-weight: 630; }
+#composer .supply-field .icon { width: 16px; height: 16px; }
+#fuel-error { color: #a22416; font-size: 13px; margin: 6px 0 0; }
+.supply-actions { margin-top: 14px; gap: 10px; }
+.supply-actions button { border-radius: 32px; min-height: 54px; font-weight: 670; }
+#delete-stop { color: #a4351b; background: #f8ded0; flex: 1; }
+#save-stop { color: #fcf9ee; background: linear-gradient(to right, #376552 var(--completion,0%),var(--ink) var(--completion,0%)); flex: 1.35; }
+#save-stop:disabled:has(small:not(:empty)) { opacity: 1; }
+#save-stop small:not(:empty) { margin-left: .6em; font-variant-numeric: tabular-nums; }
+@media(max-height: 680px) {
+  .supply-desk { height: clamp(154px,29svh,195px); }
+  .supply-actions { margin-top: 8px; }
+  .supply-actions button, .supply-field { min-height: 46px; }
+  .supply-field input { height: 44px; }
+  .supply-steps { margin-top: 3px; }
+}
+#composer.keyboard-open .supply-desk { height: 152px; }
 #composer::backdrop { background: rgb(10 15 12 / .35); }
 :root:not([data-theme="rhythm"]) .sheet { --sheet-entry-opacity: 1; }
 :root:not([data-theme="rhythm"]) :is(.sheet, #composer)::backdrop { background: color-mix(in srgb, var(--ink) 20%, transparent); }
-#composer .fuel-types { margin-top: 12px; }
-#composer .fuel-types button { border-radius: var(--panel-radius); }
-#composer .hero-art .fuel-art { width: 78px; height: 125px; }
-#composer .sheet-body { padding-top: 8px; padding-bottom: 12px; }
-#composer .sheet-header h2 { color: var(--ink); }
 #download { border-radius: var(--panel-radius); }
 .calc-header h1 { font-size: 20px; }
 .calc-summary strong { font-family: var(--reading-face); }
@@ -98,8 +144,7 @@
   .masthead { padding-inline: 18px; }
   .theme-badge { background: none; }
   .ruler-controls button { min-height: 44px; }
-  #composer { width: 100%; margin-bottom: 0; padding-bottom: max(6px, env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; }
-  #composer .fuel-types button { min-height: 55px; }
+  #composer { width: 100%; margin-bottom: 0; padding-bottom: max(14px, env(safe-area-inset-bottom)); border-radius: 26px 26px 0 0; }
   .plan-meta { font-size: 14px; }
 }
 @media (min-width: 900px) {

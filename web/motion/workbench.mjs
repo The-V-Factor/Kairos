@@ -13,7 +13,7 @@ const scenes = { pit: loadingBench, atlas: reliefMap, ride: rehearsal, score: so
 
 // A view owns presentation and gestures. The ruler remains the cursor and
 // all writes go through the same validation, library and undo as the list.
-export function setupWorkbench(ruler, { edit, add, remove, report }) {
+export function setupWorkbench(ruler, { openSheet, edit, add, remove, report, pending }) {
   const root = document.createElement('section'),
     content = document.getElementById('ride-content');
   root.id = 'ride-stage';
@@ -36,6 +36,8 @@ export function setupWorkbench(ruler, { edit, add, remove, report }) {
   const s = {
     root,
     ruler,
+    openSheet,
+    pending,
     entry: null,
     mode: null,
     at: 0,
@@ -70,27 +72,19 @@ export function setupWorkbench(ruler, { edit, add, remove, report }) {
           : stops.find((p) => p.distanceMeters > this.at);
       this.pick(target?.distanceMeters ?? (direction < 0 ? 0 : this.total));
     },
-    edit(kind) {
+    edit(kind, at = this.at) {
       pause();
-      edit(this.stop?.id ?? null, kind);
+      edit(null, kind, at);
     },
-    newStop(kind) {
-      pause();
+    vacancy() {
       const free = nextVacancy(this.plan, this.at);
-      if (free === null) {
-        report('当前里程都已有补给点。');
-        return;
-      }
-      seek(free);
-      edit(null, kind);
+      if (free === null) report('当前里程都已有补给点。');
+      else this.pick(free);
     },
-    add(kind, at = this.at, progress = 0) {
+    load(kind) {
       pause();
-      return add(kind, at, progress);
-    },
-    remove(progress = 0) {
-      pause();
-      if (this.stop) return remove(this.stop.id, true, progress);
+      if (this.stop) remove(this.stop);
+      else add(kind, this.at);
     },
   };
   function seek(value) {
@@ -178,13 +172,13 @@ export function setupWorkbench(ruler, { edit, add, remove, report }) {
     }
     browse(roundedMeters(ruler.cursor));
   }
-  function animate(stop, removing, progress = 0, reverse = false) {
+  function animate(stop, removing, reverse = false) {
     if (reduced.matches || !s.entry || !ready) return;
     pause();
     const action = material(stop.kind, removing);
     const object = root.querySelector('.pit-object')?.getBoundingClientRect();
     const inline = object && object.top >= 0 && object.bottom < window.innerHeight && s.at === stop.distanceMeters;
-    if (reverse) progress = s.motion?.id === stop.id ? s.motion.progress : 1;
+    const progress = reverse ? (s.motion?.id === stop.id ? s.motion.progress : 1) : 0;
     const speed = stop.kind === 'water' ? 1450 : stop.kind === 'gel' ? 1120 : 760;
     s.motion = {
       id: stop.id,
@@ -200,7 +194,7 @@ export function setupWorkbench(ruler, { edit, add, remove, report }) {
     };
     overlay.hidden = !!inline;
     overlay.lastElementChild.textContent =
-      (reverse ? '撤销 · ' : '') + actions[action][0] + '　' + distanceLabel(stop.distanceMeters);
+      (reverse ? '撤销 · ' : '') + actions[action].button + '　' + distanceLabel(stop.distanceMeters);
     request();
     return inline;
   }
@@ -278,5 +272,10 @@ export function setupWorkbench(ruler, { edit, add, remove, report }) {
     if (document.documentElement.dataset.page === 'calculator') stop();
     else request();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-page'] });
-  return { setTheme, update, browse, animate, pause };
+  function suspend() {
+    pause();
+    view?.stop?.();
+    request();
+  }
+  return { setTheme, update, browse, animate, suspend };
 }
