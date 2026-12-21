@@ -6,7 +6,7 @@ export const themes = [
   { id: 'pocket', title: '口袋补给', caption: '拨动包装选一站' },
   { id: 'precision', title: '精密刻度', caption: '用双速旋钮选里程' },
   { id: 'pit', title: '装车台', caption: '装水、封胶，整理骑行口袋' },
-  { id: 'atlas', title: '云上沙盘', caption: '旋转立体路线选点' },
+  { id: 'atlas', title: '云上沙盘', caption: '在沙盘和海拔剖面间选点' },
   { id: 'ride', title: '骑行预演', caption: '从车把上预演沿途提醒' },
   { id: 'score', title: '里程乐谱', caption: '用磁带回放补给节奏' },
 ];

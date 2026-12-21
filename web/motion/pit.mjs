@@ -22,14 +22,13 @@ import {
   words,
   logo,
   numbered,
-  press,
 } from './canvas.mjs';
 
 import { icon } from '../artwork.mjs';
 import { distanceLabel } from '../workout.mjs';
-import { nextVacancy } from './course.mjs';
+import { confirmAt, supplyStroke, supplySurface } from './supply.mjs';
 import { altitude, overview, scrub, stationColor, stepAt, updateSlider } from './controls.mjs';
-import { actions, drawProduct, iconShot, material } from './equipment.mjs';
+import { actions, iconShot, material } from './equipment.mjs';
 
 function fabric(c) {
   let p = ctx(9, 7, 2);
@@ -288,8 +287,8 @@ export function loadingBench(s) {
     textile = fabric(bag.getContext('2d')),
     buttons = find('.jersey div');
   let selected = 'water',
-    preview = null,
-    returnAt = 0,
+    currentAt,
+    currentStop,
     lean = 0,
     target = 0,
     positions = new Map(),
@@ -299,42 +298,35 @@ export function loadingBench(s) {
     pad = 0;
   const kind = () => s.stop?.kind ?? selected;
   const command = () => material(kind(), !!s.stop);
-  const back = () => {
-    if (preview) {
-      returnAt = performance.now();
-      preview.from = preview.progress;
-      s.request();
-    }
-  };
+  const paint = supplySurface(product);
+  const edit = () => s.edit(s.stop ? undefined : selected);
+  const stroke = supplyStroke(object, {
+    action: command, disabled: () => !!s.motion, reduced: () => s.reduced,
+    request: s.request, sync, tap: edit,
+    commit() {
+      if (s.stop && s.stop.kind !== 'custom') selected = s.stop.kind;
+      s.load(selected);
+    },
+  });
+  stroke.bind(action, () => stroke.play());
+  stroke.bind(find('.supply-cue'), edit);
   function choose(k) {
-    if (s.motion) return;
-    const at = nextVacancy(s.plan, s.at);
-    if (at === null) {
-      s.newStop();
+    if (s.motion || stroke.busy) return;
+    if (s.stop || k === 'custom') {
+      s.edit(k);
       return;
     }
     selected = k;
-    s.pick(at);
-  }
-  function commit(progress = 0) {
-    if (s.motion) return;
-    if (s.stop) {
-      if (s.stop.kind !== 'custom') selected = s.stop.kind;
-      s.remove(progress);
-    } else s.add(selected, s.at, progress);
-    preview = null;
-    returnAt = 0;
+    sync();
     s.request();
   }
   function sync() {
     const label = distanceLabel(s.at),
       [d, u] = label.split(' '),
-      act = command(),
-      busy = !!s.motion?.inline;
-    if (preview && (preview.at !== s.at || preview.action !== act)) {
-      preview = null;
-      returnAt = 0;
-    }
+      act = command();
+    if (s.at !== currentAt || currentStop !== s.stop || s.motion) stroke.reset();
+    currentAt = s.at;
+    currentStop = s.stop;
     find('.pit-metrics b').textContent = distanceLabel(s.total);
     find('.pit-metrics span:last-child').textContent = altitude(s.profile, s.at);
     find('.odometer b').textContent = d;
@@ -345,57 +337,19 @@ export function loadingBench(s) {
     find('.pit-line b').textContent = { water: '水壶', gel: s.entry.gel?.name ?? '能量胶', custom: s.stop?.name }[
       kind()
     ];
-    hint.textContent = actions[act][1];
+    hint.textContent = '';
     action.dataset.action = act;
-    action.querySelector('strong').textContent = actions[act][0];
-    object.setAttribute('aria-label', s.stop ? '点按编辑，' + actions[act][1] + '移除' : actions[act].join('，'));
+    action.querySelector('strong').textContent = actions[act].button;
+    object.setAttribute('aria-label', '点按编辑补给，' + (s.stop ? '向右拖动' : '向上拖动') + actions[act].label);
     for (const b of root.querySelectorAll('[data-fuel]')) {
-      b.setAttribute('aria-pressed', !s.stop && b.dataset.fuel === selected);
-      b.textContent = (s.stop ? '＋ ' : '') + (b.dataset.fuel === 'gel' ? '能量胶' : '水壶');
+      b.setAttribute('aria-pressed', b.dataset.fuel === kind());
     }
-    action.setAttribute('aria-disabled', busy);
+    action.setAttribute('aria-disabled', !!s.motion || stroke.busy);
+    s.pending(stroke.busy);
     updateSlider(track, s.at);
   }
-  function connect(el) {
-    function tap() {
-      if (s.motion) return;
-      if (el === object && s.stop) s.edit();
-      else commit();
-    }
-    press(el, {
-      start(h) {
-        if (s.motion || returnAt) return false;
-        h.at = s.at;
-        h.action = command();
-        h.threshold = clamp(h.action === 'tear' ? h.w * 0.53 : object.clientHeight * 0.46, 72, 186);
-        target = 0;
-      },
-      move(h, dx, dy) {
-        if (s.motion || h.at !== s.at || h.action !== command()) return;
-        const delta = h.action === 'tear' ? dx : h.action === 'fill' ? -dy : dy;
-        if (!preview && delta <= 3) return;
-        preview = { at: s.at, action: h.action, kind: kind(), progress: clamp(delta / h.threshold, 0, 0.88) };
-        hint.textContent = preview.progress >= 0.58 ? '松手确认' : '拖回可取消';
-        s.request();
-      },
-      end(h, cancel) {
-        if (h.at !== s.at || h.action !== command()) return;
-        if (cancel || (h.moved && !(preview?.progress >= 0.58))) {
-          back();
-          return;
-        }
-        if (h.moved) commit(preview.progress);
-        else tap();
-      },
-    });
-    el.onclick = (e) => {
-      if (!e.detail) tap();
-    };
-  }
-  connect(action);
-  connect(object);
   object.addEventListener('pointermove', (e) => {
-    if (s.reduced || s.motion || preview || e.buttons || e.pointerType !== 'mouse') return;
+    if (s.reduced || s.motion || stroke.busy || e.buttons || e.pointerType !== 'mouse') return;
     target = clamp(e.offsetX / object.clientWidth - 0.5, -0.5, 0.5);
     s.request();
   });
@@ -403,11 +357,11 @@ export function loadingBench(s) {
     target = 0;
     s.request();
   };
-  find('.pit-edit').onclick = () => s.edit(selected);
+  find('.pit-edit').onclick = edit;
   find('.pit-step button').onclick = () => s.pick(s.at - stepAt(s.at));
   find('.pit-step button:last-child').onclick = () => s.pick(s.at + stepAt(s.at));
   for (const b of root.querySelectorAll('[data-fuel]')) b.onclick = () => choose(b.dataset.fuel);
-  find('.pit-type button:last-child').onclick = () => s.newStop('custom');
+  find('.pit-type button:last-child').onclick = () => choose('custom');
   scrub(track, s);
 
   function pockets(now) {
@@ -427,7 +381,7 @@ export function loadingBench(s) {
         const b = document.createElement('button');
         b.type = 'button';
         b.setAttribute('aria-label', p ? distanceLabel(p.distanceMeters) + ' ' + p.reminder : '选下一个空位');
-        b.onclick = () => (p ? s.pick(p.distanceMeters) : choose(selected));
+        b.onclick = () => (p ? s.pick(p.distanceMeters) : s.vacancy());
         if (p) positions.set(p.id, pad + ((1 - 2 * pad) * (i + 0.5)) / items.length);
         return b;
       });
@@ -442,79 +396,38 @@ export function loadingBench(s) {
   }
   let animating = false;
   function draw(now, dt) {
+    const state = stroke.tick(now);
     overview(track, s);
     const moving = pockets(now);
-    if (preview && returnAt) {
-      preview.progress = preview.from * (1 - fade(now - returnAt, 0, s.reduced ? 1 : 218));
-      if (!preview.progress) {
-        preview = null;
-        returnAt = 0;
-        sync();
-      }
-    }
-    const fx = s.motion?.inline ? s.motion : preview;
-    if (!!fx !== animating) {
-      animating = !!fx;
+    const effect = s.motion?.inline ? s.motion : null;
+    if (!!s.motion !== animating) {
+      animating = !!s.motion;
       sync();
     }
-    if (fx) {
-      hint.textContent = preview
-        ? returnAt ? '已取消' : preview.progress >= 0.58 ? '松手确认' : '拖回可取消'
-        : fx.to === 0 ? '正在撤销' : '正在' + actions[fx.action][0].slice(0, 2);
-      action.dataset.action = fx.action;
-      action.querySelector('strong').textContent = actions[fx.action][0] + ' ' + round(fx.progress * 100) + '%';
+    const busy = !!effect || state.busy;
+    const act = effect?.action ?? command();
+    const progress = effect?.progress ?? state.progress;
+    if (busy) {
+      const ready = state.dragging && progress >= confirmAt;
+      hint.textContent = state.returning ? '已取消' : ready ? '拖回取消'
+        : effect?.to === 0 ? '正在撤销' : '正在' + actions[act].active;
+      action.dataset.action = act;
+      const button = ready ? s.stop ? '松手移除' : '松手加入' : actions[act].button;
+      action.querySelector('strong').textContent = button + ' ' + round(progress * 100) + '%';
     }
-    action.style.setProperty('--completion', (fx?.progress ?? 0) * 100 + '%');
-    lean = s.reduced || fx ? 0 : lerp(lean, target, 1 - Math.exp(-dt * 16));
-    const { c, w, h } = clearCanvas(product),
-      bounds = product.getBoundingClientRect(),
-      r = object.getBoundingClientRect();
-    const x = r.x - bounds.x + r.width * 0.5,
-      y = r.y - bounds.y + r.height * 0.5;
-    const H = min(r.height * 0.9, r.width * 1.55, 610);
-    const k = fx?.kind ?? kind(),
-      act = fx?.action ?? command(),
-      p = fx?.progress ?? 0;
-    const tilt = (k === 'gel' ? 0.106 : -0.1) + lean * 0.24;
-    const amount = fx ? fade(p, 0, 0.19) * (1 - fade(p, 0.8, 1)) : 0;
-    const drop = fx?.removing ? fx.exit : 0;
-    if (drop > 0) drawProduct(c, kind(), x, y, H, { angle: tilt, action: command(), alpha: drop });
-    const turn = act === 'pour' ? fade(p, 0, 0.31) : 0;
-    // Keep the entire bottle inside the worktop as it swings from vertical
-    // to horizontal. Reserve room for its base on the spout's opposite side.
-    const shift = turn * min(0, w - x - H * 0.49 - 7);
-    const scale = 1 - 0.28 * turn - (act === 'pour' ? 0 : act === 'tear' ? 0.16 : 0.075) * amount;
-    drawProduct(
-      c,
-      k,
-      x + shift,
-      y + H * 0.05 * amount,
-      H * (1 - 0.16 * drop) * scale,
-      {
-        action: act,
-        progress: p,
-        alpha: 1 - drop,
-        angle: tilt * (1 - amount),
-        seconds: now / 1000,
-        sway: lean * 2,
-        ground: min(h - 12, y + H * 0.53),
-      },
-    );
-    if (act === 'fill' && fx) {
-      c.globalCompositeOperation = 'destination-out';
-      c.fillStyle = yg(c, 0, h * 0.08, '#000', '#0000');
-      c.fillRect(0, 0, w, h * 0.08);
-      c.globalCompositeOperation = 'source-over';
-    }
-    return moving || !!returnAt || (abs(lean - target) > 0.002 && !fx && !s.reduced);
+    action.style.setProperty('--completion', progress * 100 + '%');
+    lean = s.reduced || busy ? 0 : lerp(lean, target, 1 - Math.exp(-dt * 16));
+    paint(now, effect?.kind ?? kind(), act, state, { target: object, lean, reduced: s.reduced, effect });
+    return moving || state.live || (abs(lean - target) > 0.002 && !busy && !s.reduced);
   }
   return {
     sync,
     draw,
     stop() {
-      preview = null;
-      returnAt = 0;
+      stroke.reset();
       target = 0;
+      if (s.entry) sync();
+      else s.pending(false);
     },
   };
 }

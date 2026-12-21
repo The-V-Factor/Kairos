@@ -9,15 +9,28 @@ document.querySelector('#run').addEventListener('click',async()=>{
  const assert=(value,message)=>{if(!value)throw Error(message);checks.push('PASS '+message);};
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const sample=row=>({removing:row.classList.contains('removing'),opacity:Number(win.getComputedStyle(row.querySelector('.fuel-art')).opacity),left:row.querySelector('.fuel-art').getBoundingClientRect().left,edge:row.getBoundingClientRect().left,fill:win.getComputedStyle(row.querySelector('.water-fill')).transform});
- async function deletion(row,trigger){
-  const samples=[]; trigger();
+ async function deletion(row,trigger,editor=false){
+  const samples=[],canvas=doc.querySelector('#supply-object');
+  const before=editor?canvas.toDataURL():null;
+  let intermediate=false;
+  trigger();
   const end=performance.now()+2500;
-  while(row.isConnected&&performance.now()<end){samples.push(sample(row));await new Promise(resolve=>win.requestAnimationFrame(resolve));}
+  while(row.isConnected&&performance.now()<end){
+   samples.push(sample(row));
+   const progress=parseInt(doc.querySelector('#save-stop small').textContent);
+   if(editor&&!intermediate&&progress>30&&progress<75){
+    intermediate=doc.querySelector('#composer').open&&canvas.dataset.action==='pour'&&canvas.toDataURL()!==before;
+   }
+   await new Promise(resolve=>win.requestAnimationFrame(resolve));
+  }
   assert(!row.isConnected,'动画后才移除条目');
   if(!win.matchMedia('(prefers-reduced-motion: reduce)').matches){
+   if(editor)assert(intermediate,'编辑器倒水有可见中间帧，完成前保留原补给点');
+   else {
    assert(samples.some(s=>s.removing&&s.left>=s.edge-1&&s.opacity>.1),'删除动画开始时图标已回到可见区域');
    assert(samples.some(s=>s.removing&&s.opacity>0&&s.opacity<1),'飞走过程存在中间帧');
    assert(samples.some(s=>s.removing&&s.fill!=='none'&&!s.fill.startsWith('matrix(1, 0, 0, 1,')),'水瓶排空存在中间帧');
+   }
   }
   doc.querySelector('#undo').click(); await wait(50);
  }
@@ -38,8 +51,45 @@ document.querySelector('#run').addEventListener('click',async()=>{
   const restored=doc.querySelector('.stop .water-fill').closest('.stop');
   restored.querySelector('.stop-content').click(); await wait(320);
   assert(doc.querySelector('#composer').open,'打开补给编辑面板');
-  await deletion(restored,()=>doc.querySelector('#delete-stop').click());
+  await deletion(restored,()=>doc.querySelector('#delete-stop').click(),true);
   assert(!doc.querySelector('#composer').open&&doc.querySelectorAll('.stop').length===original.length,'编辑面板删除与撤销正常');
+  const $=id=>doc.getElementById(id);
+  $('fit').click();$('add').click();await wait(320);
+  const canvas=$('supply-object'), sheet=$('composer');
+  const gesture=(path,cancel=false)=>{
+   const rect=canvas.getBoundingClientRect(),capture=canvas.setPointerCapture;
+   canvas.setPointerCapture=()=>{};
+   const emit=(type,[dx,dy])=>canvas.dispatchEvent(new win.PointerEvent(type,{
+    pointerId:7,pointerType:'touch',isPrimary:true,clientX:rect.left+rect.width*.65+dx,
+    clientY:rect.top+rect.height*.64+dy,bubbles:true,
+   }));
+   try{
+    emit('pointerdown',[0,0]);
+    for(const point of path)emit('pointermove',point);
+    emit(cancel?'pointercancel':'pointerup',path.at(-1));
+   }finally{canvas.setPointerCapture=capture;}
+  };
+  const cue=()=>sheet.querySelector('.supply-cue b').textContent;
+  const count=()=>doc.querySelectorAll('.stop').length;
+  const finished=async()=>{
+   const end=Date.now()+2500;
+   while(sheet.open&&Date.now()<end)await wait(30);
+  };
+  assert(sheet.open&&$('stop-distance').value==='37.5'&&cue()==='装入','在空位打开物件草稿');
+  for(const [path,cancel] of [[[[0,92]],false],[[[0,-25]],false],[[[0,-117],[0,-5]],false],[[[0,-117]],true]]){
+   gesture(path,cancel);await wait(460);
+   assert(sheet.open&&count()===original.length&&cue()==='装入','反向、短拖、拖回和系统中断均不写入');
+  }
+  sheet.querySelector('[data-kind="gel"]').click();await wait(80);
+  assert(canvas.dataset.action==='pack'&&cue()==='装入','补胶与装水使用相同方向');
+  gesture([[20,-117]]);
+  assert(sheet.open&&count()===original.length,'快划不跳过补胶动作');
+  await finished();
+  assert(!sheet.open&&count()===original.length+1,'松手后只新增一站');
+  $('add').click();await wait(320);
+  assert(canvas.dataset.action==='tear'&&cue()==='撕开'&&$('stop-distance').value==='37.5','再次点补给编辑原站');
+  gesture([[90,15]]);await finished();
+  assert(!sheet.open&&count()===original.length,'向右撕开移除能量胶');
   output.textContent=checks.join('\n')+'\nAll '+checks.length+' checks passed.';
  }catch(error){output.textContent=checks.join('\n')+'\nFAIL '+error.message;}
 });

@@ -1,5 +1,6 @@
-import { PI, sin, cos, abs, sqrt, min, max, floor, lerp, clamp } from './canvas.mjs';
+import { PI, sin, cos, sqrt, min, max, floor, lerp, clamp } from './canvas.mjs';
 
+import { elevationAt } from '../terrain.mjs';
 import { roundedMeters } from '../workout.mjs';
 
 // For plans without GPS this is an explicitly labelled schematic. Distances
@@ -122,11 +123,14 @@ export function pointAt(points, length, distance) {
 export function nearestPoint(points, length, x, y) {
   let index = 0,
     distance = Infinity;
-  for (let i = 0; i < points.length; i++) {
-    const delta = (points[i][0] - x) ** 2 + (points[i][1] - y) ** 2;
+  for (let i = 1; i < points.length; i++) {
+    const [ax, ay] = points[i - 1], dx = points[i][0] - ax, dy = points[i][1] - ay;
+    const span = dx * dx + dy * dy;
+    const t = span ? clamp(((x - ax) * dx + (y - ay) * dy) / span) : 0;
+    const delta = (x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2;
     if (delta < distance) {
       distance = delta;
-      index = i;
+      index = i - 1 + t;
     }
   }
   return { meters: (index * length) / (points.length - 1), distance: sqrt(distance) };
@@ -145,41 +149,37 @@ export function projector(cx, cy, s, spin, pitch) {
   return { ux, uz, vx, vz, down, up, cx, cy, s, project };
 }
 
-export function pinLayout(points, length, stops, at, width, height) {
-  const compact = width < 700,
-    offset = compact ? 36 : 48;
+// One anchor for the illustration, halo, touch target and route. Only text
+// may move to avoid a collision. Very close stations keep a dot on the line.
+export function pinLayout(stops, position, at, width, height) {
   const pins = [];
   for (const stop of stops) {
-    const anchor = pointAt(points, length, stop.distanceMeters);
-    if (!anchor) continue;
-    const [x, y] = anchor,
-      active = stop.distanceMeters === at;
-    if (x < -8 || y < -8 || x > width + 8 || y > height + offset + 20) continue;
-    pins.push({ stop, x, y, cy: y - offset, active, icon: false, r: active ? 18 : compact ? 14 : 16 });
+    const point = position(stop.distanceMeters);
+    if (!point) continue;
+    const [x, y] = point;
+    if (x < -18 || y < -18 || x > width + 18 || y > height + 18) continue;
+    const r = stop.kind === 'endpoint' ? 11 : width < 700 ? 14 : 16;
+    pins.push({ stop, x, y, r, active: stop.distanceMeters === at });
   }
-  // Keep every actual anchor. Reserve space for the selected pin first,
-  // then suppress colliding artwork instead of moving it as the view turns.
-  const icons = [];
   pins.sort((a, b) => Number(b.active) - Number(a.active));
+  const icons = [];
   for (const pin of pins) {
-    if (icons.some((p) => Math.hypot(p.x - pin.x, p.cy - pin.cy) < p.r + pin.r + 3)) continue;
-    pin.icon = true;
-    icons.push(pin);
+    pin.icon = !icons.some((p) => Math.hypot(p.x - pin.x, p.y - pin.y) < p.r + pin.r + 3);
+    if (pin.icon) icons.push(pin);
   }
-  for (const pin of icons) {
-    if (pins.length >= 8 || (compact && !pin.active)) continue;
-    const right = pin.x + pin.r + 56;
-    pin.label =
-      right < width - 4 &&
-      !icons.some(
-        (other) =>
-          other !== pin &&
-          other.x >= pin.x &&
-          other.x < right + other.r + 3 &&
-          abs(other.cy - pin.cy) < pin.r + other.r + 3,
-      );
+  // A dot hidden under an icon must not steal that icon's touch target.
+  for (const pin of pins) {
+    pin.covered = !pin.icon && icons.some((p) => Math.hypot(p.x - pin.x, p.y - pin.y) < p.r + 4);
   }
-  return pins.sort((a, b) => Number(a.active) - Number(b.active));
+  return pins.reverse();
+}
+
+export function sectionGrade(profile, at, total) {
+  if (!profile || at > profile.distanceMeters) return null;
+  const end = min(at + 1000, total, profile.distanceMeters);
+  const start = max(0, end - 1000);
+  const rise = elevationAt(profile, end) - elevationAt(profile, start);
+  return { start, end, percent: (100 * rise) / (end - start) };
 }
 
 export function nextVacancy(plan, meters) {

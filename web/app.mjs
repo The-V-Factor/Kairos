@@ -5,6 +5,7 @@ import { encodeWorkout, validatePlan, distanceLabel, roundedMeters } from './wor
 import { sharePrepared, shareSupport } from './share.mjs';
 import { kinds, newID, parseDistance, validateDraft, saveStop } from './plan.mjs';
 import { fuelArtwork, icon } from './artwork.mjs';
+import { setupComposer } from './motion/composer.mjs';
 import { setupWorkbench } from './motion/workbench.mjs';
 import { DistanceRuler, setRulerHaptics } from './ruler.mjs';
 import { entryTerrain } from './terrain.mjs';
@@ -27,14 +28,13 @@ let themeID = loadTheme(storage);
 let library = loaded.library;
 let plan = activeEntry(library)?.plan ?? null;
 let writable = loaded.writable;
-let prepared = null, sharing = false, cursor = (plan?.totalDistanceMeters ?? 0) / 2, undoStop = null, editing = null;
+let prepared = null, sharing = false, cursor = (plan?.totalDistanceMeters ?? 0) / 2, undoStop = null;
 let removedPlan = null, libraryTab = 'plans', libraryMode = 'list', managedEntry = null, routeDraft = null, gelDraft = null, readPlanGel = () => null, storageNotice = loaded.message;
-let draft = null, reminderWasEdited = false, selectedID = null, swipedID = null;
+let selectedID = null, swipedID = null;
 const removing = new Set();
 const rows = new Map();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = icon(node.dataset.icon);
-for (const button of document.querySelectorAll('[data-kind]')) button.querySelector('.type-art').innerHTML = fuelArtwork(button.dataset.kind);
 const ruler = new DistanceRuler($('ruler'), value => {
   cursor = value;
   workbench.browse(value);
@@ -44,6 +44,12 @@ const ruler = new DistanceRuler($('ruler'), value => {
       || (delta === Math.abs(best.distanceMeters - value) && stop.id === selectedID)) return stop;
     return best;
   }, null);
+  const occupied = nearest?.distanceMeters === value;
+  if ($('add').dataset.occupied !== String(occupied)) {
+    $('add').dataset.occupied = String(occupied);
+    $('add').innerHTML = occupied ? icon('pencil') + '编辑补给' : icon('plus') + '补给';
+    $('add').setAttribute('aria-label', occupied ? '编辑补给' : '添加补给');
+  }
   if (selectedID !== (nearest?.id ?? null)) {
     selectedID = nearest?.id ?? null;
     updateSelection();
@@ -64,7 +70,11 @@ const ruler = new DistanceRuler($('ruler'), value => {
   }
 });
 const workbench = setupWorkbench(ruler, {
-  add: quickAdd, edit: openComposer, remove: removeStop, report: text => message('result', text),
+  openSheet, edit: openComposer, add: loadSupply, remove: eraseStop, report: text => message('result', text),
+  pending(busy) {
+    $('download').disabled = busy || !prepared || sharing || removing.size > 0;
+    $('undo').disabled = busy;
+  },
 });
 const preferredHaptics = loadHaptics(storage);
 setRulerHaptics(preferredHaptics);
@@ -266,46 +276,43 @@ function prepare() {
     $('support').textContent = '安排补给后即可导入训练。'; $('support').hidden = false;
   }
 }
-function rememberStop(stop, removed) {
-  undoStop = { stop, removed }; removedPlan = null;
-  $('undo-message').textContent = `已${removed ? '移除' : '添加'}${displayName(stop)} · ${distanceLabel(stop.distanceMeters)}`;
+function rememberStop(stop, removed, previous = null) {
+  undoStop = { stop, removed, previous }; removedPlan = null;
+  $('undo-message').textContent = `已${removed ? '移除' : previous ? '更新' : '添加'}${displayName(stop)} · ${distanceLabel(stop.distanceMeters)}`;
   $('undo-bar').hidden = false;
 }
-function insertStop(stop, progress = 0) {
-  const next = saveStop(plan, stop);
-  apply(next, stop.id); rememberStop(stop, false);
-  workbench.animate(stop, false, progress);
+function storeStop(stop, previous) {
+  apply(saveStop(plan, stop), stop.id);
+  rememberStop(stop, false, previous);
 }
-function quickAdd(kind, distanceMeters, progress) {
-  if (!plan || sharing || removing.size) return false;
+function loadSupply(kind, distanceMeters) {
+  if (!plan || sharing || removing.size) return;
   try {
-    insertStop({ id: newID(), kind, distanceMeters, name: '', reminder: kinds[kind].reminder }, progress);
-    return true;
-  } catch (error) { message('result', error.message); return false; }
+    storeStop({ id: newID(), kind, distanceMeters, name: '', reminder: kinds[kind].reminder });
+  } catch (error) { message('result', error.message); }
 }
-async function removeStop(id, fromStage = false, progress = 0) {
+function eraseStop(stop) {
+  if (!plan || sharing || removing.size) return;
+  if (selectedID === stop.id) selectedID = null;
+  apply(validateDraft({ ...plan, stops: plan.stops.filter(item => item.id !== stop.id) }));
+  rememberStop(stop, true);
+}
+async function removeStop(id) {
   if (sharing || removing.size) return;
   const stop = plan.stops.find(item => item.id === id);
   if (!stop) return;
   const row = rows.get(id); removing.add(id); row.inert = true; prepare();
-  if (fromStage) workbench.animate(stop, true, progress);
   // The swipe moves the artwork outside the clipped row. Reveal it before animating.
   closeSwipes();
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   row.style.scrollMarginBottom = `${document.querySelector('.send-dock').offsetHeight + 16}px`;
-  if (!fromStage) {
-    // The composer has released its scroll lock. Keep a visible worktop in
-    // place, otherwise reveal the list item underneath the overlay.
-    const inline = workbench.animate(stop, true);
-    if (!inline) row.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-  }
+  const inline = workbench.animate(stop, true);
+  if (!inline) row.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   await Promise.all(row.querySelector('.stop-content').getAnimations().map(animation => animation.finished.catch(() => {})));
   row.classList.add('removing');
   await new Promise(resolve => setTimeout(resolve, reduced.matches ? 80 : 480));
   removing.delete(id); closeSwipes();
-  if (selectedID === id) selectedID = null;
-  apply(validateDraft({ ...plan, stops: plan.stops.filter(item => item.id !== id) }));
-  rememberStop(stop, true);
+  eraseStop(stop);
 }
 $('undo').addEventListener('click', () => {
   if (sharing || removing.size) return;
@@ -315,23 +322,19 @@ $('undo').addEventListener('click', () => {
   }
   if (!undoStop || !plan) return;
   try {
-    const { stop, removed } = undoStop;
-    if (removed) apply(saveStop(plan, stop), stop.id);
+    const { stop, removed, previous } = undoStop;
+    if (previous) apply(saveStop(plan, previous), previous.id);
+    else if (removed) apply(saveStop(plan, stop), stop.id);
     else apply(validateDraft({ ...plan, stops: plan.stops.filter(item => item.id !== stop.id) }));
-    workbench.animate(stop, removed, 0, true);
+    if (!previous) workbench.animate(stop, removed, true);
     undoStop = null; $('undo-bar').hidden = true;
   } catch (error) { message('result', `暂时无法撤销：${error.message}`); }
 });
 
 
 function openSheet(dialog) {
-  workbench.pause(); ruler.haptics.stop();
-  const sheetScrollY = showSheet(dialog); updateViewport();
-  if (dialog === $('composer') && matchMedia('(max-width: 899px)').matches) {
-    const chartBottom = $('ruler').getBoundingClientRect().bottom + sheetScrollY;
-    const available = window.innerHeight - dialog.offsetHeight;
-    document.body.style.top = `${-Math.max(0, chartBottom - available + 8)}px`;
-  }
+  workbench.suspend(); ruler.haptics.stop();
+  showSheet(dialog); updateViewport();
 }
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.querySelector('[data-close]')?.addEventListener('click', () => dialog.close());
@@ -367,67 +370,14 @@ function updateViewport() {
 window.visualViewport?.addEventListener('resize', updateViewport);
 window.visualViewport?.addEventListener('scroll', updateViewport);
 
-function openComposer(id = null, kind = 'water') {
-  if (!plan || sharing || removing.size) return;
-  closeSwipes(); editing = id;
-  const existing = plan.stops.find(stop => stop.id === id);
-  if (existing) { selectedID = id; ruler.layout(existing.distanceMeters); updateSelection(); }
-  draft = existing ? { ...existing } : { id: newID(), distanceMeters: roundedMeters(cursor), kind, name: '', reminder: kinds[kind].reminder };
-  reminderWasEdited = !!existing;
-  $('stop-reminder').value = draft.reminder; $('stop-name').value = draft.name;
-  $('edit-position').hidden = !existing; $('delete-stop').hidden = !existing;
-  $('stop-unit').value = draft.distanceMeters >= 1000 ? 'km' : 'm';
-  previousUnit = $('stop-unit').value;
-  $('stop-distance').value = String(draft.distanceMeters / ($('stop-unit').value === 'km' ? 1000 : 1));
-  $('composer-title').textContent = existing ? '编辑补给点' : `添加补给 · ${distanceLabel(draft.distanceMeters)}`;
-  $('save-stop').textContent = existing ? '保存' : '添加';
-  renderKind(); validateComposer(); openSheet($('composer'));
+const compose = setupComposer({ openSheet, save: storeStop, remove: eraseStop });
+function openComposer(id = null, kind, at = cursor) {
+  if (!plan || sharing || removing.size || $('composer').open) return;
+  closeSwipes();
+  const meters = roundedMeters(at);
+  const stop = plan.stops.find(item => id ? item.id === id : item.distanceMeters === meters);
+  compose(plan, stop, kind ?? stop?.kind ?? 'water', meters);
 }
-function renderKind() {
-  $('hero-art').innerHTML = fuelArtwork(draft.kind);
-  $('custom-name-field').hidden = draft.kind !== 'custom';
-  for (const button of document.querySelectorAll('[data-kind]')) button.setAttribute('aria-pressed', String(button.dataset.kind === draft.kind));
-}
-function candidate() {
-  return { ...draft, distanceMeters: editing ? parseDistance($('stop-distance').value, $('stop-unit').value) : draft.distanceMeters,
-    reminder: $('stop-reminder').value, name: $('stop-name').value };
-}
-function validateComposer() {
-  try {
-    const stop = candidate(); saveStop(plan, stop);
-    $('save-stop').disabled = false; message('fuel-error');
-    return stop;
-  } catch (error) { $('save-stop').disabled = true; message('fuel-error', error.message); return null; }
-}
-for (const button of document.querySelectorAll('[data-kind]')) button.addEventListener('click', () => {
-  const kind = button.dataset.kind;
-  if (draft.kind === kind) return;
-  draft.kind = kind;
-  if (!reminderWasEdited) $('stop-reminder').value = kinds[kind].reminder;
-  renderKind(); validateComposer(); wiggle($('hero-art').firstElementChild);
-  if (kind === 'custom') $('stop-name').focus();
-  else if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-});
-$('fuel-form').addEventListener('input', event => {
-  if (event.target.id === 'stop-reminder') reminderWasEdited = true;
-  validateComposer();
-});
-let previousUnit = 'km';
-$('stop-unit').addEventListener('focus', () => { previousUnit = $('stop-unit').value; });
-$('stop-unit').addEventListener('change', () => {
-  try { $('stop-distance').value = String(parseDistance($('stop-distance').value, previousUnit) / ($('stop-unit').value === 'km' ? 1000 : 1)); } catch { /* Keep incomplete input for correction. */ }
-  previousUnit = $('stop-unit').value; validateComposer();
-});
-$('fuel-form').addEventListener('submit', event => {
-  event.preventDefault(); const stop = validateComposer(); if (!stop) return;
-  $('composer').close();
-  if (!editing) insertStop(stop);
-  else {
-    if (undoStop?.stop.id === editing) { undoStop = null; $('undo-bar').hidden = true; }
-    apply(saveStop(plan, stop), stop.id);
-  }
-});
-$('delete-stop').addEventListener('click', () => { const id = editing; $('composer').close(); removeStop(id); });
 $('add').addEventListener('click', () => openComposer());
 
 const accountMenu = $('account-menu');

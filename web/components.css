@@ -70,7 +70,7 @@ html[data-focus-input="keyboard"] .ui-gel-select:focus-within { outline: 2px sol
 .profile-field input { font-size: 16px; }
 .profile-sex > .ui-segments { padding: 4px; margin-right: 16px; }
 .profile-sex .ui-segments button { min-height: 36px; }
-.hero-fields .ui-input, #route-username.ui-input { margin-top: 7px; }
+#route-username.ui-input { margin-top: 7px; }
 .route-search.ui-value { padding-block: 0; }
 .route-search.ui-value input, .route-password-field.ui-value input { padding-block: 10px; font-size: 16px; }
 .gel-card { min-height: 64px; }

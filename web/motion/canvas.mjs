@@ -236,7 +236,7 @@ function press(el, { start, move, end }) {
         if (drag?.id !== e.pointerId) return;
         const point = drag;
         drag = null;
-        end?.(point, e.type !== 'pointerup');
+        end?.(point, e.type !== 'pointerup', e);
       };
 }
 export {

@@ -219,8 +219,7 @@ function pocket(s) {
     if (stop) s.pick(stop.distanceMeters);
   }
   function edit() {
-    choose(selected);
-    s.edit();
+    s.edit(undefined, s.plan.stops[selected]?.distanceMeters);
   }
   toggle.onclick = () => {
     width = width === 1 ? 1.34 : 1;
