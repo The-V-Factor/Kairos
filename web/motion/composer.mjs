@@ -109,13 +109,21 @@ export function setupComposer({ openSheet, save, remove }) {
     canvas.classList.toggle('inactive', disabled());
     request();
   }
-  function finish(removing) {
+  async function finish(removing) {
     if (!sheet.open) return;
     sync();
     if (!valid || (removing && dirty)) return;
-    sheet.close();
-    if (removing) remove(original);
-    else save(draft, original);
+    form.inert = true;
+    try {
+      if (removing) await remove(original);
+      else await save(draft, original);
+      sheet.close();
+    } catch (e) {
+      error.textContent = e.message;
+      error.hidden = false;
+    } finally {
+      form.inert = false;
+    }
   }
   function setDistance(meters) {
     [distance.value, unit.value] = distanceLabel(meters).split(' ');

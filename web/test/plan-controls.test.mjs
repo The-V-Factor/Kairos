@@ -44,10 +44,10 @@ test('opening a wheel preserves previously saved fractional and sub-kilometer di
   }
 });
 
-test('unified editing saves name, date and total atomically without moving points or changing history', () => {
+test('unified editing saves name, date and total atomically without moving points or changing history', async () => {
   let library = loadLibrary({ getItem: () => null }, '2026-11-13').library;
   const source = structuredClone(activeEntry(library));
-  library = recordExport(library, source, 'download');
+  library = await recordExport(library, source, 'download');
   const before = structuredClone(library);
   assert.throws(() => updateDetails(library, source.plan.id, { name: '不能保存', rideDate: '2026-11-15', totalDistanceMeters: 20000 }));
   assert.deepEqual(library, before);

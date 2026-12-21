@@ -4,15 +4,17 @@ import { suspendSheet, releaseSheets, leaveSheetFlow } from './sheets.mjs';
 
 const isCalculatorURL = () => /\/calculator(?:\.html)?\/?$/.test(location.pathname);
 
-export function setupNavigation({ draft, generator, ruler, showHome, getCalculator, source, legacyRecipe }) {
+export const checkpointKey = id => `draft/${id}`;
+
+export function setupNavigation({ storage, draft, generator, ruler, showHome, getCalculator, source, legacyRecipe }) {
   const sheet = document.getElementById('generation-dialog');
   let editor, sessionID, calculatorVisible = false, homeScroll = 0;
   let previousCalculator, homeFocus;
   let route = history.state?.kairos;
-  const checkpointKey = 'kairos.web.calculator-resume.v1';
+  let lastDraft = '';
   function checkpoint(id) {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(checkpointKey));
+      const saved = JSON.parse(storage.getItem(checkpointKey(id)));
       return saved && saved.id === id && isRecipe(saved.recipe) ? saved : null;
     } catch { return null; }
   }
@@ -41,7 +43,7 @@ export function setupNavigation({ draft, generator, ruler, showHome, getCalculat
     const fromSettings = route?.view === 'generator';
     const returningToCalculator = calculatorVisible && route?.view === 'preview';
     leaveSheetFlow();
-    const current = document.querySelector('dialog[open]');
+    const current = document.querySelector('dialog[open]:not(#storage-dialog)');
     if (current) {
       if (current === sheet && route?.view === 'preview') generator.rememberName();
       if (current === sheet) { generator.pause(); suspendSheet(current); }
@@ -94,7 +96,7 @@ export function setupNavigation({ draft, generator, ruler, showHome, getCalculat
   function finishPreview(saved) {
     if (saved) {
       sessionID = null; previousCalculator = null;
-      try { sessionStorage.removeItem(checkpointKey); } catch { /* Storage is optional. */ }
+      lastDraft = '';
       const next = { view: 'home' };
       record(next, home, true); display(next);
       draft.recipe = null; draft.result = null;
@@ -121,15 +123,26 @@ export function setupNavigation({ draft, generator, ruler, showHome, getCalculat
     else if (link.matches('#app a[href="./"]')) { event.preventDefault(); window.scrollTo({ top: 0 }); }
   });
   window.addEventListener('popstate', () => display(history.state?.kairos ?? { view: 'home' }));
-  window.addEventListener('pagehide', () => {
-    if (!calculatorVisible && route?.view !== 'generator') return;
+  // A tab can close before an asynchronous pagehide write completes. Checkpoint
+  // edits as they happen, scoped to the navigation entry so tabs don't mix drafts.
+  function remember() {
+    if (!route.id || !draft.recipe || (!calculatorVisible && route.view !== 'generator')) return;
     if (calculatorVisible) editor.flush();
-    if (route.view === 'preview' || (route.view === 'generator' && sheet.open)) generator.rememberName();
-    // Only serialize for a document reload. Normal navigation shares the live draft.
-    try {
-      sessionStorage.setItem(checkpointKey, JSON.stringify({ id: route.id, recipe: draft.recipe, ...editor?.tabs() }));
-    } catch { /* Live editing also works when session storage is unavailable. */ }
+    if (sheet.open) generator.rememberName();
+    const data = JSON.stringify({ id: route.id, recipe: draft.recipe, ...editor?.tabs() });
+    if (lastDraft === data) return;
+    lastDraft = data;
+    storage.setItem(checkpointKey(route.id), data).catch(() => {
+      lastDraft = '';
+      const warning = document.getElementById(sheet.open ? 'fuel-notice' : 'calc-action-status');
+      warning.hidden = false;
+      warning.textContent = '未能保存草稿，请保留此页并检查本机空间。';
+    });
+  }
+  for (const type of ['input', 'change', 'click']) document.addEventListener(type, event => {
+    if (event.target.closest('#calculator, #generation-dialog') && !event.target.closest('#fuel-save')) remember();
   });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) remember(); });
   if (isCalculatorURL()) {
     if (!route) {
       const fromGenerator = new URL(location.href).searchParams.get('from') === 'generator';

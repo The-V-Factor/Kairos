@@ -1,10 +1,11 @@
-import { isSamplePlan, loadDraft, newID, samplePlan, validateDraft } from './plan.mjs';
+import { newID, samplePlan, validateDraft } from './plan.mjs';
 import { validatePlan, roundedMeters } from './workout.mjs';
 import { validateGel } from './gels.mjs';
 import { validateRoute } from './routes.mjs';
 import { validateTerrain } from './terrain.mjs';
 
-export const libraryKey = 'kairos.web.library.v1';
+import { libraryKey } from './storage.mjs';
+export { libraryKey };
 export function today(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
@@ -51,37 +52,55 @@ const sampleHeights = [
   184, 205, 276, 348, 403, 427, 418, 391, 349, 298,
   244, 192, 162, 159, 181, 223,
 ];
-function readPlans(value) {
-  const library = validateLibrary(value);
-  // Old libraries have no sample flag. Only enrich the original, unchanged
-  // starter in memory. Never modify a saved history snapshot or a real route.
-  const first = library.plans[0];
-  if (first?.name === sampleName && !first.route && !first.terrain && !first.gel && isSamplePlan(first.plan)) {
-    first.terrain = { version: 1, source: 'simulation', distanceMeters: first.plan.totalDistanceMeters,
-      points: sampleHeights.map((elevationMeters, km) => ({ distanceMeters: km * 1000, elevationMeters })) };
-  }
-  return library;
-}
-function initial(plan, date, now) {
-  return readPlans({ version: 1, activePlanID: plan.id, plans: [{ name: sampleName, rideDate: date, updatedAt: now, plan }], history: [] });
+function initial(date, now) {
+  const plan = samplePlan();
+  const terrain = { version: 1, source: 'simulation', distanceMeters: plan.totalDistanceMeters,
+    points: sampleHeights.map((elevationMeters, km) => ({ distanceMeters: km * 1000, elevationMeters })) };
+  return validateLibrary({ version: 1, activePlanID: plan.id, plans: [{ name: sampleName, rideDate: date, updatedAt: now, plan, terrain }], history: [] });
 }
 export function loadLibrary(storage, date = today(), now = new Date().toISOString()) {
   try {
     const raw = storage.getItem(libraryKey);
     if (raw !== null) {
-      try { return { library: readPlans(JSON.parse(raw)), writable: true, needsSave: false, message: '' }; }
-      catch { return { library: initial(samplePlan(), date, now), writable: false, needsSave: false, message: '本机计划库无法读取，原内容未被覆盖。当前可临时编辑和下载；下次打开不会保留这些改动。' }; }
+      try { return { library: validateLibrary(JSON.parse(raw)), writable: true, needsSave: false, message: '' }; }
+      catch { return { library: initial(date, now), writable: false, needsSave: false, message: '本机计划库无法读取，原内容未被覆盖。当前仅可查看和下载示例。' }; }
     }
-    const old = loadDraft(storage);
-    return { library: initial(old.plan ?? samplePlan(), date, now), writable: old.writable, needsSave: old.writable,
-      message: old.writable ? '' : '旧草稿无法读取，原内容未被覆盖。当前可临时编辑和下载。' };
+    return { library: initial(date, now), writable: true, needsSave: true, message: '' };
   } catch {
-    return { library: initial(samplePlan(), date, now), writable: false, needsSave: false, message: '浏览器不允许读取本机计划。当前可临时编辑和下载，下次打开不会保留改动。' };
+    return { library: initial(date, now), writable: false, needsSave: false, message: '浏览器无法打开本机数据库。当前仅可查看和下载示例，请允许网站存储后重试。' };
   }
 }
-export function storeLibrary(storage, library) {
-  try { storage.setItem(libraryKey, JSON.stringify(validateLibrary(library))); return ''; }
-  catch { return '未能保存到浏览器。当前改动仍可下载；关闭页面后可能丢失。'; }
+// Keep the plan list small. Each plan and export owns its own route or simulated
+// profile. An unopened entry has no geometry in memory, but still owns its record.
+export const trackKey = item => item.id ? 'export/' + item.id : 'plan/' + item.plan.id;
+export function withoutTrack({ route, terrain, ...details }) { return details; }
+export async function loadTrack(storage, item) {
+  if (!item || item.route || item.terrain || !storage.sizes[trackKey(item)]) return item;
+  const data = JSON.parse(await storage.read(trackKey(item)));
+  if (!data?.route && !data?.terrain) throw new Error('本机路线无法读取，请重试。');
+  if (data.route) item.route = validateRoute(data.route);
+  if (data.terrain) item.terrain = validateTerrain(data.terrain);
+  return item;
+}
+
+function trackData(item) {
+  return item?.route || item?.terrain ? JSON.stringify({ route: item.route, terrain: item.terrain }) : null;
+}
+export async function storeLibrary(storage, library, previous, changes = {}) {
+  const next = validateLibrary(library);
+  const records = { ...changes, [libraryKey]: JSON.stringify({ ...next,
+    plans: next.plans.map(withoutTrack), history: next.history.map(withoutTrack) }) };
+  const before = new Map(previous && [...previous.plans, ...previous.history].map(item => [trackKey(item), item]));
+  for (const item of [...next.plans, ...next.history]) {
+    const key = trackKey(item), old = before.get(key);
+    before.delete(key);
+    // Export IDs identify immutable snapshots. Re-exporting only changes the index.
+    if (item.id && old) continue;
+    const data = trackData(item);
+    if (data !== trackData(old) || (data && !storage.sizes[key])) records[key] = data;
+  }
+  for (const key of before.keys()) records[key] = null;
+  await storage.write(records);
 }
 export function createPlan(library, details, now = new Date().toISOString()) {
   const plan = { id: newID(), totalDistanceMeters: details.totalDistanceMeters, stops: [] };
@@ -118,9 +137,18 @@ export function deletePlan(library, id) {
 export function restorePlan(library, removed) {
   return validateLibrary({ ...library, activePlanID: removed.plan.id, plans: [...library.plans, removed] });
 }
-export function recordExport(library, snapshot, method, now = new Date().toISOString()) {
-  const signature = item => JSON.stringify({ name: item.name, rideDate: item.rideDate, plan: item.plan, route: item.route, gel: item.gel, terrain: item.terrain });
-  const previous = library.history.find(item => signature(item) === signature(snapshot));
+export async function recordExport(library, snapshot, method, { storage, now = new Date().toISOString() } = {}) {
+  // Compare summaries first. Read at most one matching track at a time, without
+  // hydrating every previous version of this ride into the in-memory library.
+  const signature = item => JSON.stringify([item.name, item.rideDate, item.plan, item.gel]);
+  const details = signature(snapshot), data = trackData(snapshot);
+  let previous;
+  for (const item of library.history) {
+    if (signature(item) !== details) continue;
+    const key = trackKey(item);
+    const saved = trackData(item) ?? (storage?.sizes[key] ? await storage.read(key) : null);
+    if (data === saved) { previous = item; break; }
+  }
   const item = { id: previous?.id ?? newID(), name: snapshot.name, rideDate: snapshot.rideDate, exportedAt: now, method, plan: snapshot.plan, ...(snapshot.route ? { route: snapshot.route } : {}), ...(snapshot.gel ? { gel: snapshot.gel } : {}), ...(snapshot.terrain ? { terrain: snapshot.terrain } : {}) };
   return validateLibrary({ ...library, history: [item, ...library.history.filter(old => old.id !== item.id)] });
 }

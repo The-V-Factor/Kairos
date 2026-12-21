@@ -37,15 +37,15 @@ test('profile omissions never get silently filled with athlete sample values', (
   assert.equal(recipe.parameters.ftpWatts, null);
   assert.throws(() => calculateRecipe(recipe, activeEntry(library)), /FTP 和体重/);
 });
-test('sandbox transfer survives navigation but malformed data or unavailable storage cannot overwrite a plan', () => {
+test('sandbox transfer survives navigation but malformed data or unavailable storage cannot overwrite a plan', async () => {
   const { recipe } = setup(), data = new Map(), storage = { getItem: k => data.get(k), setItem: (k, v) => data.set(k, v) };
-  writeTransfer(storage, recipe); assert.deepEqual(readTransfer(storage), recipe);
+  await writeTransfer(storage, recipe); assert.deepEqual(readTransfer(storage), recipe);
   data.set(transferKey, '{bad'); assert.equal(readTransfer(storage), null);
   for (const value of [{ version: 1 }, { ...recipe, parameters: null }, { ...recipe, segments: [null] }]) {
     data.set(transferKey, JSON.stringify(value)); assert.equal(readTransfer(storage), null);
   }
-  assert.throws(() => writeTransfer(storage, { ...recipe, parameters: { ...recipe.parameters, carbsPerHour: NaN } }), /无效/);
-  assert.throws(() => writeTransfer({ setItem: () => { throw Error('quota'); } }, recipe), /原计划/);
+  await assert.rejects(writeTransfer(storage, { ...recipe, parameters: { ...recipe.parameters, carbsPerHour: NaN } }), /无效/);
+  await assert.rejects(writeTransfer({ setItem: () => { throw Error('quota'); } }, recipe), /原计划/);
 });
 test('model distance precision is the same as saved and exported distance', () => {
   const { library, recipe } = setup();
@@ -85,11 +85,11 @@ test('generation keeps the chosen source when another plan is active', () => {
   assert.deepEqual(next.plans.slice(0, -1), other.plans);
 });
 
-test('entered name and date survive calculator transfer and generation without renaming the source', () => {
+test('entered name and date survive calculator transfer and generation without renaming the source', async () => {
   const { library, recipe } = setup(), before = structuredClone(library);
   recipe.details = { name: '南昆山周末骑', rideDate: '2026-11-21' };
   const memory = new Map(), storage = { getItem: key => memory.get(key), setItem: (key, value) => memory.set(key, value) };
-  writeTransfer(storage, recipe);
+  await writeTransfer(storage, recipe);
   const next = generatedLibrary(library, readTransfer(storage));
   assert.equal(activeEntry(next).name, recipe.details.name);
   assert.equal(activeEntry(next).rideDate, recipe.details.rideDate);

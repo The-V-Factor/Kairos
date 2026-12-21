@@ -1,5 +1,7 @@
+import { fileKey } from './storage.mjs';
+
 // Keep the file local and the worker scoped to file navigation, never the main app.
-export function createFileAddressPreparer({ serviceWorker, caches, baseURL, secure }) {
+export function createFileAddressPreparer({ serviceWorker, storage, baseURL, secure }) {
   let registration = null, queue = Promise.resolve();
   async function activate() {
     if (!registration) registration = serviceWorker.register(new URL('./open/worker.mjs', baseURL).href,
@@ -23,17 +25,10 @@ export function createFileAddressPreparer({ serviceWorker, caches, baseURL, secu
   }
   return (file, id) => {
     const task = queue.then(async () => {
-      if (!secure || !serviceWorker || !caches) throw new Error('File address unavailable');
+      if (!secure || !serviceWorker || !storage?.available) throw new Error('File address unavailable');
       await activate();
       const url = new URL(`./open/Kairos-${id}.workout`, baseURL).href;
-      const cache = await caches.open('kairos.direct-open.v1');
-      // Serialize replacements so a slow older write cannot overwrite the newest plan.
-      for (const key of await cache.keys()) await cache.delete(key);
-      await cache.put(url, new Response(file, { headers: {
-        'Content-Type': 'application/octet-stream',
-        'Content-Disposition': `inline; filename="${file.name}"`,
-        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-      } }));
+      await storage.setItem(fileKey, new File([file], `Kairos-${id}.workout`, { type: 'application/octet-stream' }));
       return url;
     });
     queue = task.catch(() => {});

@@ -19,8 +19,8 @@ export function loadGels(storage) {
     return { catalog: raw === null ? { version: 1, items: [] } : validateCatalog(JSON.parse(raw)), writable: true, message: '' };
   } catch { return { catalog: { version: 1, items: [] }, writable: false, message: '能量胶配置暂时无法读取，原内容不会被覆盖。' }; }
 }
-export function storeGels(storage, catalog) {
-  try { storage.setItem(gelsKey, JSON.stringify(validateCatalog(catalog))); return ''; }
+export async function storeGels(storage, catalog) {
+  try { await storage.setItem(gelsKey, JSON.stringify(validateCatalog(catalog))); return ''; }
   catch { return '能量胶未能保存，请检查浏览器存储后重试。'; }
 }
 export function gelChoices(items, snapshot) {

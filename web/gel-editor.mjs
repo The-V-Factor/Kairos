@@ -47,9 +47,9 @@ export function setupGelEditor({ storage, openSheet }) {
     $('gels-empty').hidden = loaded.catalog.items.length > 0;
     $('gel-add').disabled = !loaded.writable || loaded.catalog.items.length >= 100;
   }
-  function save(items) {
+  async function save(items) {
     if (!loaded.writable) { notice(loaded.message); return; }
-    const next = { version: 1, items }, warning = storeGels(storage, next);
+    const next = { version: 1, items }, warning = await storeGels(storage, next);
     if (warning) { notice(warning); return; }
     loaded.catalog = next; render(); notice('已保存在此浏览器。已保存计划保持原来的胶与含量。');
   }

@@ -99,12 +99,12 @@ export function setupRoutePicker({ storage, current, openSheet }) {
     $('route-search').disabled = true; $('route-login').disabled = true;
     try {
       const value = await work(request.signal);
-      if (id === serial && dialog.open) { success(value); return true; }
+      if (id === serial && dialog.open) { await success(value); return true; }
     } catch (error) {
       if (id !== serial || !dialog.open || error.name === 'AbortError') return;
       if (error instanceof ConnectionExpired) {
         session = null; resetSearch(); connectedView();
-        const warning = storeSession(storage, null, provider.sessionKey); notice(`${error.message}${warning}`);
+        const warning = await storeSession(storage, null, provider.sessionKey); notice(`${error.message}${warning}`);
       } else notice(error.message);
     } finally {
       if (id === serial) {
@@ -114,9 +114,9 @@ export function setupRoutePicker({ storage, current, openSheet }) {
     }
     return false;
   }
-  function loggedIn(value) {
+  async function loggedIn(value) {
     session = value; clearPassword();
-    const warning = storeSession(storage, session, provider.sessionKey);
+    const warning = await storeSession(storage, session, provider.sessionKey);
     if (connectionOnly) { connectedSession = session; dialog.close(); return; }
     resetSearch(); view('browse'); notice(warning);
   }
@@ -257,8 +257,8 @@ export function setupRoutePicker({ storage, current, openSheet }) {
     $('route-keyword').value = keyword; search(page + delta);
   });
   $('route-back').addEventListener('click', () => { cancel(); notice(''); connectedView(); });
-  $('route-disconnect').addEventListener('click', () => {
-    cancel(); session = null; resetSearch(); clearPassword(); connectedView(); notice(storeSession(storage, null, provider.sessionKey));
+  $('route-disconnect').addEventListener('click', async () => {
+    cancel(); session = null; resetSearch(); clearPassword(); connectedView(); notice(await storeSession(storage, null, provider.sessionKey));
   });
   function apply(route) {
     if (!selectionOnly) return;

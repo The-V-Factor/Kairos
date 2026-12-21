@@ -44,12 +44,13 @@ export function setupProfileEditor({ storage, openSheet, connect, manageGels }) 
     if (!$('profile-review').hidden) { incoming = null; view(); notice(loaded.message); }
     else dialog.close();
   });
-  $('profile-form').addEventListener('submit', event => {
+  $('profile-form').addEventListener('submit', async event => {
     event.preventDefault();
     try {
-      saved = read();
-      const warning = loaded.writable ? storeProfile(storage, saved) : loaded.message;
+      const next = read();
+      const warning = loaded.writable ? await storeProfile(storage, next) : loaded.message;
       if (warning) { notice(warning); return; }
+      saved = next;
       dialog.close();
     } catch (error) { notice(error.message); }
   });
@@ -98,7 +99,7 @@ export function setupProfileEditor({ storage, openSheet, connect, manageGels }) 
     } catch (error) {
       if (id !== serial || !dialog.open || error.name === 'AbortError') return;
       if (error instanceof ConnectionExpired) {
-        const warning = storeSession(storage, null, sessionKey); connectionLabel();
+        const warning = await storeSession(storage, null, sessionKey); connectionLabel();
         notice(`iGPSPORT 连接已过期，请重新读取并连接。${warning}`);
       } else notice(error.message);
     } finally {

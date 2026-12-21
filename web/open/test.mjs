@@ -1,10 +1,17 @@
 import { encodeWorkout, validatePlan, distanceLabel } from '../workout.mjs';
 import { loadLibrary, activeEntry } from '../library.mjs';
 import { createFileAddressPreparer } from '../file-address.mjs';
+import { openStorage, libraryKey } from '../storage.mjs';
 
+const storage = await openStorage([libraryKey]);
+storage.onFull = error => {
+  const link = document.getElementById('open-storage');
+  link.hidden = false;
+  if (error) link.textContent = error.message + ' 去清理 ›';
+};
 const $ = id => document.getElementById(id);
-const fileAddress = createFileAddressPreparer({ serviceWorker: navigator.serviceWorker, caches: window.caches, baseURL: new URL('../', location.href), secure: isSecureContext });
-const loaded = loadLibrary({ getItem: key => localStorage.getItem(key) });
+const fileAddress = createFileAddressPreparer({ serviceWorker: navigator.serviceWorker, storage, baseURL: new URL('../', location.href), secure: isSecureContext });
+const loaded = loadLibrary(storage);
 const current = loaded.writable ? activeEntry(loaded.library) : null;
 const candidate = current?.plan;
 

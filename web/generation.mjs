@@ -41,10 +41,10 @@ export function readTransfer(storage) {
     return isRecipe(recipe) ? recipe : null;
   } catch { return null; }
 }
-export function writeTransfer(storage, recipe) {
+export async function writeTransfer(storage, recipe) {
   if (Object.values(recipe.parameters).some(value => value !== null && (typeof value !== 'number' || !Number.isFinite(value)))) throw new Error('请先修正无效的计算参数，再进入预览或计算器。');
-  try { storage.setItem(transferKey, JSON.stringify(recipe)); }
-  catch { throw new Error('浏览器未能保留本次参数，请允许会话存储后重试；原计划没有变化。'); }
+  try { await storage.setItem(transferKey, JSON.stringify(recipe)); }
+  catch { throw new Error('浏览器未能保留本次参数，请检查本机存储后重试。原计划没有变化。'); }
 }
 export function generatedLibrary(library, recipe, now = new Date().toISOString()) {
   const source = recipe.sourceRevision === null ? null : library.plans.find(entry => revision(entry) === recipe.sourceRevision), { ride, schedule } = calculateRecipe(recipe, source);

@@ -1,6 +1,6 @@
 import { showSheet, suspendSheet, releaseSheets, visitSheet } from './sheets.mjs';
 import { setupCalculator } from './calculator.mjs';
-import { setupNavigation } from './navigation.mjs';
+import { checkpointKey, setupNavigation } from './navigation.mjs';
 import { encodeWorkout, validatePlan, distanceLabel, roundedMeters } from './workout.mjs';
 import { sharePrepared, shareSupport } from './share.mjs';
 import { kinds, newID, parseDistance, validateDraft, saveStop } from './plan.mjs';
@@ -9,21 +9,47 @@ import { setupComposer } from './motion/composer.mjs';
 import { setupWorkbench } from './motion/workbench.mjs';
 import { DistanceRuler, setRulerHaptics } from './ruler.mjs';
 import { entryTerrain } from './terrain.mjs';
-import { loadHaptics, storeHaptics } from './haptics.mjs';
-import { themes, loadTheme, storeTheme } from './themes.mjs';
-import { loadLibrary, storeLibrary, activeEntry, createPlan, updatePlan, updateDetails, selectPlan, duplicatePlan, deletePlan, restorePlan, recordExport, validateDate, today, validateLibrary } from './library.mjs';
+import { hapticsKey, loadHaptics, storeHaptics } from './haptics.mjs';
+import { themeKey, themes, loadTheme, storeTheme } from './themes.mjs';
+import { loadLibrary, storeLibrary, loadTrack, trackKey, withoutTrack, activeEntry, createPlan, updatePlan, updateDetails, selectPlan, duplicatePlan, deletePlan, restorePlan, recordExport, validateDate, today, validateLibrary } from './library.mjs';
 import { PlanCalendar, KilometerWheel, shortDate } from './plan-controls.mjs';
 import { setupRoutePicker } from './route-picker.mjs';
-import { loadProfile } from './profile.mjs';
+import { profileKey, loadProfile } from './profile.mjs';
 import { setupProfileEditor } from './profile-editor.mjs';
 import { setupGenerator } from './generator.mjs';
-import { generatedLibrary, initialRecipe, readTransfer, revision } from './generation.mjs';
+import { transferKey, generatedLibrary, initialRecipe, readTransfer, revision } from './generation.mjs';
+import { gelsKey } from './gels.mjs';
+import { sessionKey } from './igpsport.mjs';
+import { openStorage, libraryKey, StorageFull } from './storage.mjs';
+import { setupStoragePanel } from './storage-panel.mjs';
 import './focus.mjs';
 import { setupGelEditor, renderGelSelect } from './gel-editor.mjs';
 
 const $ = id => document.getElementById(id);
-const storage = { getItem: key => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) };
+const keys = [libraryKey, themeKey, profileKey, gelsKey, sessionKey, hapticsKey, transferKey];
+const resumeID = history.state?.kairos?.id;
+if (resumeID) keys.push(checkpointKey(resumeID));
+const storage = await openStorage(keys);
 const loaded = loadLibrary(storage);
+try {
+  await loadTrack(storage, activeEntry(loaded.library));
+  if (loaded.needsSave && document.documentElement.dataset.page !== 'calculator') {
+    await storeLibrary(storage, loaded.library);
+    loaded.needsSave = false;
+  }
+} catch (error) {
+  loaded.writable = error instanceof StorageFull;
+  if (loaded.writable) loaded.full = error;
+  loaded.message = error instanceof StorageFull ? error.message : '无法载入或初始化本机计划库，请刷新页面后重试。原数据未被覆盖。';
+}
+if (resumeID || new URL(location.href).searchParams.has('from')) {
+  try {
+    const resumed = resumeID && JSON.parse(storage.getItem(checkpointKey(resumeID)));
+    const recipe = resumed?.recipe ?? readTransfer(storage);
+    const sourceID = recipe?.sourceRevision && JSON.parse(recipe.sourceRevision).id;
+    await loadTrack(storage, loaded.library.plans.find(item => item.plan.id === sourceID));
+  } catch { /* An unreadable calculation must not disable the plan library. */ }
+}
 let themeID = loadTheme(storage);
 let library = loaded.library;
 let plan = activeEntry(library)?.plan ?? null;
@@ -82,10 +108,10 @@ $('haptics-toggle').checked = preferredHaptics && ruler.haptics.available;
 $('haptics-toggle').disabled = !ruler.haptics.available;
 $('haptics-status').textContent = ruler.haptics.available ? '' : '此设备不支持触感。';
 $('haptics-status').hidden = ruler.haptics.available;
-$('haptics-toggle').addEventListener('change', () => {
+$('haptics-toggle').addEventListener('change', async () => {
   const enabled = $('haptics-toggle').checked;
   setRulerHaptics(enabled);
-  const warning = storeHaptics(storage, enabled);
+  const warning = await storeHaptics(storage, enabled);
   $('haptics-status').textContent = warning; $('haptics-status').hidden = !warning;
 });
 
@@ -118,11 +144,12 @@ function renderTheme() {
     button.setAttribute('aria-checked', String(selected)); button.tabIndex = selected ? 0 : -1;
   }
 }
-function chooseTheme(id) {
+async function chooseTheme(id) {
   ruler.haptics.stop(); themeID = id; renderTheme();
-  message('theme-status', storeTheme(storage, id));
+  message('theme-status', await storeTheme(storage, id));
 }
 renderTheme();
+delete document.documentElement.dataset.loadingStorage;
 
 function message(id, text = '') { $(id).textContent = text; $(id).hidden = !text; }
 function displayName(stop) { return stop.kind === 'custom' ? stop.name : kinds[stop.kind].title; }
@@ -135,7 +162,23 @@ function reportStorage(warning) {
   message('storage-message', storageNotice);
   message('library-notice', storageNotice);
 }
-function persist() { reportStorage(writable ? storeLibrary(storage, library) : storageNotice); }
+let saving = false;
+async function persist(next, extra) {
+  if (saving) throw new Error('上一次保存尚未完成，请稍后重试。');
+  if (!writable) throw new Error(storageNotice);
+  saving = true;
+  try {
+    await storeLibrary(storage, next, library, extra);
+    library = next;
+    plan = activeEntry(library)?.plan ?? null;
+    loaded.needsSave = false;
+    reportStorage('');
+  } catch (error) {
+    const warning = error instanceof StorageFull || error.message.includes('更改') ? error.message : '浏览器未能保存，请稍后重试。原计划保持不变。';
+    reportStorage(warning);
+    throw new Error(warning);
+  } finally { saving = false; }
+}
 function updateSelection() {
   for (const [id, row] of rows) row.classList.toggle('selected', id === selectedID);
   const stops = plan?.stops ?? [];
@@ -255,9 +298,9 @@ function render(eventID, sameCourse = false) {
   workbench.update(current, sameCourse);
   prepare();
 }
-function apply(next, eventID) {
-  library = updatePlan(library, next); plan = activeEntry(library).plan;
-  message('result'); persist(); render(eventID, true);
+async function apply(next, eventID) {
+  await persist(updatePlan(library, next));
+  message('result'); render(eventID, true);
 }
 function prepare() {
   prepared = null; $('share').disabled = true; $('download').disabled = true;
@@ -281,20 +324,20 @@ function rememberStop(stop, removed, previous = null) {
   $('undo-message').textContent = `已${removed ? '移除' : previous ? '更新' : '添加'}${displayName(stop)} · ${distanceLabel(stop.distanceMeters)}`;
   $('undo-bar').hidden = false;
 }
-function storeStop(stop, previous) {
-  apply(saveStop(plan, stop), stop.id);
+async function storeStop(stop, previous) {
+  await apply(saveStop(plan, stop), stop.id);
   rememberStop(stop, false, previous);
 }
-function loadSupply(kind, distanceMeters) {
+async function loadSupply(kind, distanceMeters) {
   if (!plan || sharing || removing.size) return;
   try {
-    storeStop({ id: newID(), kind, distanceMeters, name: '', reminder: kinds[kind].reminder });
+    await storeStop({ id: newID(), kind, distanceMeters, name: '', reminder: kinds[kind].reminder });
   } catch (error) { message('result', error.message); }
 }
-function eraseStop(stop) {
+async function eraseStop(stop) {
   if (!plan || sharing || removing.size) return;
   if (selectedID === stop.id) selectedID = null;
-  apply(validateDraft({ ...plan, stops: plan.stops.filter(item => item.id !== stop.id) }));
+  await apply(validateDraft({ ...plan, stops: plan.stops.filter(item => item.id !== stop.id) }));
   rememberStop(stop, true);
 }
 async function removeStop(id) {
@@ -312,20 +355,21 @@ async function removeStop(id) {
   row.classList.add('removing');
   await new Promise(resolve => setTimeout(resolve, reduced.matches ? 80 : 480));
   removing.delete(id); closeSwipes();
-  eraseStop(stop);
+  try { await eraseStop(stop); }
+  catch (error) { render(); message('result', error.message); }
 }
-$('undo').addEventListener('click', () => {
+$('undo').addEventListener('click', async () => {
   if (sharing || removing.size) return;
   if (removedPlan) {
-    try { changeLibrary(restorePlan(library, removedPlan)); } catch (error) { message('result', error.message); }
+    try { await changeLibrary(restorePlan(library, removedPlan)); } catch (error) { message('result', error.message); }
     return;
   }
   if (!undoStop || !plan) return;
   try {
     const { stop, removed, previous } = undoStop;
-    if (previous) apply(saveStop(plan, previous), previous.id);
-    else if (removed) apply(saveStop(plan, stop), stop.id);
-    else apply(validateDraft({ ...plan, stops: plan.stops.filter(item => item.id !== stop.id) }));
+    if (previous) await apply(saveStop(plan, previous), previous.id);
+    else if (removed) await apply(saveStop(plan, stop), stop.id);
+    else await apply(validateDraft({ ...plan, stops: plan.stops.filter(item => item.id !== stop.id) }));
     if (!previous) workbench.animate(stop, removed, true);
     undoStop = null; $('undo-bar').hidden = true;
   } catch (error) { message('result', `暂时无法撤销：${error.message}`); }
@@ -405,7 +449,7 @@ $('account').addEventListener('keydown', event => {
 const closeAccountMenu = () => { if (accountMenu.matches(':popover-open')) accountMenu.hidePopover(); };
 window.addEventListener('scroll', closeAccountMenu, { passive: true });
 window.addEventListener('resize', closeAccountMenu);
-$('help').addEventListener('click', () => { accountMenu.hidePopover(); openSheet($('help-dialog')); });
+$('help').addEventListener('click', () => { accountMenu.hidePopover(); space.summary(); openSheet($('help-dialog')); });
 $('theme').addEventListener('click', () => {
   if (sharing || removing.size) return;
   openSheet($('theme-dialog'));
@@ -413,18 +457,15 @@ $('theme').addEventListener('click', () => {
   choice.focus({ preventScroll: true });
   choice.scrollIntoView({ block: 'nearest' });
 });
-$('replace-draft').hidden = writable;
-$('replace-draft').addEventListener('click', () => { writable = true; persist(); $('replace-draft').hidden = true; });
-
 function formatDate(value) {
   return new Date(`${value}T12:00:00`).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
 }
-function changeLibrary(next, requireSave = false) {
-  const warning = writable ? storeLibrary(storage, next) : storageNotice;
-  if (requireSave && warning) throw new Error('浏览器未能保存新计划，请检查可用存储后重试。原计划保持不变。');
-  library = next; plan = activeEntry(library)?.plan ?? null;
+async function changeLibrary(next, extra) {
+  await persist(next, extra);
+  // The list only needs summaries. Release inactive tracks after switching.
+  library.plans = library.plans.map(item => item.plan.id === library.activePlanID ? item : withoutTrack(item));
   undoStop = null; removedPlan = null; selectedID = null;
-  $('undo-bar').hidden = true; closeSwipes(); message('result'); reportStorage(warning); render();
+  $('undo-bar').hidden = true; closeSwipes(); message('result'); render();
 }
 const calendar = new PlanCalendar($('plan-calendar'), value => {
   $('library-plan-date').value = value; $('plan-date-label').textContent = shortDate(value);
@@ -502,9 +543,16 @@ function renderLibraryList() {
     summary.textContent = `${distanceLabel(item.plan.totalDistanceMeters)}${history ? ` · ${item.method === 'download' ? '请求下载' : '交给系统分享'}` : ''}`;
     open.append(title, summary);
     open.setAttribute('aria-label', `${history ? '查看导出版本' : '打开计划'} ${item.name}，${item.rideDate}`);
-    open.addEventListener('click', () => {
-      if (history) showHistory(item);
-      else { changeLibrary(selectPlan(library, item.plan.id)); $('library-dialog').close(); }
+    open.addEventListener('click', async () => {
+      try {
+        if (history) showHistory(await loadTrack(storage, { ...item }));
+        else {
+          const next = selectPlan(library, item.plan.id);
+          await loadTrack(storage, activeEntry(next));
+          await changeLibrary(next);
+          $('library-dialog').close();
+        }
+      } catch (error) { message('library-notice', error.message); }
     });
     card.append(open);
     if (!history) {
@@ -513,7 +561,10 @@ function renderLibraryList() {
       }
       const manage = document.createElement('button'); manage.type = 'button'; manage.className = 'icon-button library-manage';
       manage.innerHTML = icon('pencil'); manage.setAttribute('aria-label', `管理计划 ${item.name}`);
-      manage.addEventListener('click', () => editPlanView('edit', item)); card.append(manage);
+      manage.addEventListener('click', async () => {
+        try { editPlanView('edit', await loadTrack(storage, item)); }
+        catch (error) { message('library-notice', error.message); }
+      }); card.append(manage);
     }
     $('library-items').append(card);
   }
@@ -620,24 +671,37 @@ $('library-plan-name').addEventListener('keydown', event => {
   }
 });
 $('library-plan-name').addEventListener('click', () => expandPlanField(null));
-$('plan-form').addEventListener('submit', event => {
+$('plan-form').addEventListener('submit', async event => {
   event.preventDefault();
   try {
     const details = planDetails();
     const next = libraryMode === 'new' ? createPlan(library, details) : libraryMode === 'copy' ? duplicatePlan(library, managedEntry, details) : selectPlan(updateDetails(library, managedEntry.plan.id, details), managedEntry.plan.id);
-    changeLibrary(validateLibrary({ ...next, plans: next.plans.map(item => item.plan.id === next.activePlanID ? { ...item, terrain: routeDraft ? undefined : item.terrain, route: routeDraft, gel: gelDraft } : item) }));
-    if (storageNotice) { editPlanView('edit', activeEntry(library)); message('library-notice', storageNotice); }
-    else $('library-dialog').close();
+    await changeLibrary(validateLibrary({ ...next, plans: next.plans.map(item => item.plan.id === next.activePlanID ? { ...item, terrain: routeDraft ? undefined : item.terrain, route: routeDraft, gel: gelDraft } : item) }));
+    $('library-dialog').close();
   } catch (error) { message('plan-form-error', error.message); }
 });
 $('copy-plan').addEventListener('click', () => editPlanView('copy', managedEntry));
 $('reuse-history').addEventListener('click', () => editPlanView('copy', managedEntry));
-$('delete-plan').addEventListener('click', () => {
+$('delete-plan').addEventListener('click', async () => {
   const removed = structuredClone(managedEntry);
-  changeLibrary(deletePlan(library, removed.plan.id)); removedPlan = removed;
-  $('library-dialog').close(); $('undo-message').textContent = `已删除“${removed.name}”`; $('undo-bar').hidden = false;
+  try {
+    const next = deletePlan(library, removed.plan.id);
+    await loadTrack(storage, activeEntry(next));
+    await changeLibrary(next);
+    removedPlan = removed;
+    $('library-dialog').close(); $('undo-message').textContent = `已删除“${removed.name}”`; $('undo-bar').hidden = false;
+  } catch (error) { message('library-notice', error.message); }
 });
 
+async function saveExport(snapshot, method) {
+  try {
+    const before = library;
+    const next = await recordExport(before, snapshot, method, { storage });
+    if (before !== library) throw new Error('计划库已更改，请重新导出。');
+    await persist(next);
+  } catch (error) { reportStorage('此次导出历史未保存。' + error.message); }
+  finally { library.history = library.history.map(withoutTrack); }
+}
 async function shareWorkout() {
   if (!prepared || sharing || removing.size) return;
   const snapshot = structuredClone(activeEntry(library));
@@ -647,7 +711,7 @@ async function shareWorkout() {
   try {
     // Keep the prepared File and invoke share before any await or network work.
     const outcome = await sharePrepared(prepared, navigator, isSecureContext);
-    if (outcome.state === 'handed-off') { library = recordExport(library, snapshot, 'share'); persist(); }
+    if (outcome.state === 'handed-off') await saveExport(snapshot, 'share');
     message('result', outcome.message);
   } finally { sharing = false; $('app').inert = false; prepare(); }
 }
@@ -658,7 +722,7 @@ $('download').addEventListener('click', () => {
   const url = URL.createObjectURL(prepared), link = document.createElement('a');
   link.href = url; link.download = prepared.name; document.body.append(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  library = recordExport(library, activeEntry(library), 'download'); persist();
+  saveExport(activeEntry(library), 'download');
   message('result', '已请求下载。打开训练文件，在“健身”中核对并添加到手表；Safari 可从下载列表打开。');
 });
 message('storage-message', loaded.message);
@@ -698,27 +762,52 @@ const generator = setupGenerator({
     if (Object.hasOwn(recipe, 'route')) { routeDraft = recipe.route; showMethodChoice(); }
     openSheet($('library-dialog'));
   },
-  save(recipe) {
-    const fresh = loadLibrary(storage);
-    if (!writable || !fresh.writable) throw new Error('本机计划库暂时无法保存，原内容未被覆盖。请先处理存储提示。');
-    changeLibrary(generatedLibrary(fresh.library, recipe), true);
+  async save(recipe) {
+    const id = history.state?.kairos?.id;
+    await changeLibrary(generatedLibrary(library, recipe), id ? { [checkpointKey(id)]: null } : {});
     message('result', '已保存为新计划。');
   },
 });
 function showHome() {
   if (homeRendered) return;
-  if (loaded.needsSave && writable) persist();
+  if (loaded.needsSave && writable && !loaded.full) persist(library).catch(error => reportStorage(error.message));
   render();
 }
 const navigation = setupNavigation({
-  draft: fuelDraft, generator, ruler, showHome,
+  storage, draft: fuelDraft, generator, ruler, showHome,
   getCalculator() {
     return setupCalculator({ storage, draft: fuelDraft, manageGels: () => gelEditor.open(), onPreview: () => navigation.preview() });
   },
   source: recipe => !recipe && !homeRendered && loaded.needsSave ? null : sourceEntry(recipe),
-  legacyRecipe: () => readTransfer({ getItem: key => sessionStorage.getItem(key) }),
+  legacyRecipe: () => readTransfer(storage),
 });
 if (document.documentElement.dataset.page !== 'calculator') showHome();
+const space = setupStoragePanel({
+  storage, openSheet, current: () => library,
+  protectedIDs() {
+    const ids = new Set();
+    if ($('library-dialog').open || $('generation-dialog').open || document.documentElement.dataset.page === 'calculator' || $('composer').open) {
+      ids.add(library.activePlanID);
+      ids.add(managedEntry?.plan.id);
+      ids.add(sourceEntry(fuelDraft.recipe)?.plan.id);
+    }
+    return ids;
+  },
+  async remove(group, ids) {
+    if (group === 'drafts') {
+      await storage.write(Object.fromEntries([...ids].map(key => [key, null])));
+      return;
+    }
+    const next = { ...library, [group]: library[group].filter(item => !ids.has(trackKey(item))) };
+    if (!activeEntry(next)) next.activePlanID = next.plans[0]?.plan.id ?? null;
+    if (next.activePlanID !== library.activePlanID) {
+      await loadTrack(storage, activeEntry(next));
+      await changeLibrary(next);
+    } else await persist(next);
+    if ($('library-dialog').open && libraryMode === 'list') renderLibraryList();
+  },
+});
+if (loaded.full) storage.onFull(loaded.full);
 // Restore the prepared file and enabled actions when returning through browser history.
 window.addEventListener('pageshow', event => { if (event.persisted) prepare(); });
 // Keep long results and larger text from covering the final list item.

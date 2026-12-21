@@ -1,0 +1,116 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>本机存储回归</title>
+<button id="run" disabled>运行 200 MB 边界与清理测试</button>
+<pre>只在 8845 端口的全新隔离上下文运行，使用合成轨迹和临时文件。</pre>
+<iframe width="390" height="844" title="手机计划页"></iframe>
+<script type="module">
+import { openStorage, fileKey, libraryKey, limit, totalBytes, StorageFull } from '../storage.mjs';
+import { loadLibrary, activeEntry, createPlan, updatePlan, recordExport, storeLibrary, trackKey } from '../library.mjs';
+import { storedLibrary } from './store-helper.mjs';
+import { storeProfile } from '../profile.mjs';
+import { storeGels } from '../gels.mjs';
+import { routePoints } from '../routes.mjs';
+import { newID } from '../plan.mjs';
+
+const frame = document.querySelector('iframe'), output = document.querySelector('pre'), run = document.querySelector('button');
+const $ = id => frame.contentDocument.getElementById(id);
+async function until(test) {
+  const start = performance.now();
+  while (!test()) {
+    if (performance.now() - start > 8000) throw new Error('等待超时 ' + test);
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+}
+async function load() {
+  await new Promise(resolve => { frame.onload = resolve; frame.src = '../'; });
+  await until(() => $('plan-name')?.textContent);
+}
+let count = 0;
+function check(ok, label) {
+  if (!ok) throw new Error(label);
+  count++; output.textContent += '\n✓ ' + label;
+}
+if (location.port === '8845' && ['localhost', '127.0.0.1'].includes(location.hostname)) run.disabled = false;
+run.onclick = async () => {
+  run.disabled = true;
+  output.textContent = '运行中…';
+  const storage = await openStorage([libraryKey]);
+  try {
+    if (!storage.available || totalBytes(storage.sizes) || localStorage.length || sessionStorage.length) throw Error('需要空白浏览器上下文');
+    localStorage.setItem(libraryKey, 'legacy');
+    localStorage.setItem('kairos.web.theme.v1', 'atlas');
+    sessionStorage.setItem('kairos.web.generation.v1', 'legacy');
+    const gel = { id: newID(), name: '测试用胶', carbsGrams: 45 };
+    await storeProfile(storage, { weightKg: 70, ftpWatts: 250 });
+    await storeGels(storage, { version: 1, items: [gel] });
+    const route = { source: 'igpsport-cn', id: '123', title: '合成水道路线', author: '', region: '',
+      distanceMeters: 104900, ascentMeters: 310,
+      points: routePoints(Array.from({ length: 17500 }, (_, i) => ({
+        latitude: 23, longitude: +(113 + .000055 * i).toFixed(6), elevationMeters: Math.round(15 + 8 * Math.sin(i / 400)),
+      }))) };
+    let library = loadLibrary(storage).library;
+    for (const name of ['骑行 A', '骑行 B']) {
+      library = createPlan(library, { name, rideDate: '2026-12-22', totalDistanceMeters: 104900, route, gel });
+      library = updatePlan(library, { ...activeEntry(library).plan, stops: [{ id: newID(), distanceMeters: 1000, kind: 'gel', name: '', reminder: '吃胶' }] });
+      library = await recordExport(library, activeEntry(library), 'download');
+    }
+    await storeLibrary(storage, library);
+    check(totalBytes(storage.sizes) > 5 * 1024 * 1024, '多条轨迹和独立快照超过旧配额后仍能保存');
+    check(JSON.stringify(await storedLibrary()) === JSON.stringify(library), '逐条加载后所有计划与快照完整还原');
+
+    // An isolated, repeated binary block reaches the real production limit.
+    const chunk = new Blob([new Uint8Array(1_000_000)]);
+    const bytes = limit - totalBytes(storage.sizes) - fileKey.length;
+    const file = new Blob([...Array(Math.floor(bytes / chunk.size)).fill(chunk), chunk.slice(0, bytes % chunk.size)]);
+    let full = 0;
+    storage.onFull = () => full++;
+    await storage.setItem(fileKey, file);
+    check(totalBytes(storage.sizes) === limit && full === 1, '恰好 200 MB，提交成功并提示已满');
+    let refused = false;
+    try { await storage.setItem('x', ''); } catch (error) { refused = error instanceof StorageFull; }
+    check(refused && full === 2 && await storage.read('x') === null, '再写一个字节会被拒绝');
+    await storage.setItem(fileKey, file.slice(0, file.size - 500000));
+    const other = await openStorage();
+    const attempts = await Promise.allSettled([storage.setItem('draft/a', 'x'.repeat(300000)), other.setItem('draft/b', 'x'.repeat(300000))]);
+    other.close();
+    check(attempts.filter(t => t.status === 'fulfilled').length === 1 && attempts.some(t => t.reason instanceof StorageFull), '两个页面同时写入不会越过限额');
+    await storage.write({ 'draft/a': null, 'draft/b': null });
+    await load();
+    check($('theme-name').textContent === '节奏' && $('plan-name').textContent === '骑行 B', '旧浏览器数据不干扰新库');
+    $('account').click(); $('help').click();
+    check(!$('storage-warning').hidden && $('storage-usage').textContent.includes('199.5 MB'), '设置显示 160 MB 以上的用量预警');
+    $('help-dialog').close(); $('library').click(); $('plan-auto').click();
+    await until(() => $('generation-dialog').open && !$('fuel-preview-button').disabled);
+    $('fuel-preview-button').click();
+    $('fuel-plan-name').value = '自动生成复测';
+    const before = await storage.read(libraryKey);
+    $('fuel-save').click();
+    await until(() => $('storage-dialog').open);
+    check(!$('space-manage').hidden && $('space-notice').textContent.includes('200 MB'), '自动生成超额后给出清理入口');
+    check($('generation-dialog').open && await storage.read(libraryKey) === before, '原计划和预览均保留');
+    $('space-manage').click();
+    const rows = () => $('space-items').querySelectorAll('input');
+    check(rows().length === 2, '优先展示可清理的两条导出历史');
+    frame.contentDocument.querySelector('[data-space="plans"]').click();
+    check([...rows()].filter(box => box.disabled).length === 1, '原计划在编辑期间不会被误删');
+    frame.contentDocument.querySelector('[data-space="history"]').click();
+    rows()[0].click(); $('space-clear').click(); $('space-cancel').click();
+    check(await storage.read(libraryKey) === before, '取消清理未写入');
+    $('space-clear').click(); $('space-delete').click();
+    await until(() => $('space-notice').textContent.includes('已释放'));
+    const removed = library.history[0];
+    check((await storedLibrary()).history.length === 1 && !await storage.read(trackKey(removed)), '确认后只清理所选历史和对应轨迹');
+    check(!$('space-done').hidden, '清理完可直接返回重试');
+    $('space-done').click();
+    check(!$('storage-dialog').open && $('fuel-plan-name').value === '自动生成复测', '原预览的名称保留，可直接重试');
+    $('fuel-save').click();
+    await until(() => !$('generation-dialog').open && $('plan-name').textContent === '自动生成复测');
+    await load();
+    const saved = await storedLibrary();
+    check(saved.plans.length === 4 && activeEntry(saved).route.points.length === 17500 && activeEntry(saved).plan.stops.length > 0, '重试只新增一份计划，刷新后轨迹与补给仍在');
+    check(JSON.stringify(saved.plans.slice(0, 3)) === JSON.stringify(library.plans), '旧计划及其轨迹未改动');
+    check(localStorage.length === 2 && sessionStorage.length === 1 && localStorage.getItem(libraryKey) === 'legacy' && sessionStorage.getItem('kairos.web.generation.v1') === 'legacy', '旧存储未迁移、未清除、未双写');
+    output.textContent += '\n全部通过 ' + count + ' 项';
+  } catch (error) { output.textContent += '\nFAIL ' + error.message; }
+  finally { storage.close(); }
+};
+</script></html>

@@ -33,14 +33,14 @@ test('password login posts directly to China endpoint and persistence contains o
   assert.equal(calls[0].headers.Authorization, undefined);
   let stored;
   const storage = { setItem(key, value) { assert.equal(key, sessionKey); stored = value; }, getItem() { return stored; } };
-  assert.equal(storeSession(storage, connected, sessionKey), '');
+  assert.equal(await storeSession(storage, connected, sessionKey), '');
   assert.deepEqual(Object.keys(JSON.parse(stored)).sort(), ['expiresAt', 'token']);
   assert.ok(!stored.includes('password') && !stored.includes('demo@example.invalid'));
   assert.deepEqual(loadSession(storage, sessionKey), connected);
-  storeSession(storage, null, sessionKey); assert.equal(loadSession(storage, sessionKey), null);
+  await storeSession(storage, null, sessionKey); assert.equal(stored, null); assert.equal(loadSession(storage, sessionKey), null);
 });
 
-test('JWT expiry, malformed sessions and denied storage do not create a usable cached login', () => {
+test('JWT expiry, malformed sessions and denied storage do not create a usable cached login', async () => {
   const jwt = `header.${btoa(JSON.stringify({ exp: 1800000000 }))}.signature`;
   assert.equal(tokenExpiry(jwt), 1800000000000);
   assert.equal(tokenExpiry('opaque'), null);
@@ -49,7 +49,7 @@ test('JWT expiry, malformed sessions and denied storage do not create a usable c
   assert.ok(loadSession(storage({ token: jwt }), sessionKey, 1799999900000));
   for (const value of [null, {}, { token: 'bad\nheader' }, { token, expiresAt: 'tomorrow' }]) assert.equal(loadSession(storage(value), sessionKey), null);
   const denied = { getItem() { throw new Error('Denied'); }, setItem() { throw new Error('Quota'); } };
-  assert.equal(loadSession(denied, sessionKey), null); assert.ok(storeSession(denied, session, sessionKey)); assert.ok(storeSession(denied, null, sessionKey));
+  assert.equal(loadSession(denied, sessionKey), null); assert.ok(await storeSession(denied, session, sessionKey)); assert.ok(await storeSession(denied, null, sessionKey));
 });
 
 test('route searches encode keywords and pages; bearer token never appears in URL', async () => {

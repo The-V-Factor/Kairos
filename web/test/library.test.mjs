@@ -1,32 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { samplePlan, draftKey, validateDraft } from '../plan.mjs';
-import { libraryKey, loadLibrary, storeLibrary, activeEntry, createPlan, updatePlan, updateDetails, selectPlan, duplicatePlan, deletePlan, restorePlan, recordExport, validateLibrary, validateDate } from '../library.mjs';
+import { samplePlan } from '../plan.mjs';
+import { memoryStore as storage, readAll } from './store-helper.mjs';
+import { libraryKey, loadLibrary, storeLibrary, loadTrack, trackKey, activeEntry, createPlan, updatePlan, updateDetails, selectPlan, duplicatePlan, deletePlan, restorePlan, recordExport, validateLibrary, validateDate } from '../library.mjs';
 
 const day = '2026-11-13', now = '2026-11-13T09:00:00.000Z';
-function storage() {
-  const values = new Map();
-  return { values, getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
-}
 function setup() { const db = storage(); return { db, library: loadLibrary(db, day, now).library }; }
 
-test('migrates the single draft once, preserving IDs, distances and custom fuel data', () => {
-  const db = storage(), plan = samplePlan();
-  plan.stops[0] = { ...plan.stops[0], kind: 'custom', name: '巧克力', reminder: '吃巧克力' };
-  const old = JSON.stringify({ version: 1, plan }); db.setItem(draftKey, old);
+test('an empty database starts with its own sample and ignores previous single drafts', async () => {
+  const db = storage(), key = 'kairos.web.plan.v1';
+  const old = JSON.stringify({ version: 1, plan: samplePlan() });
+  db.setItem(key, old);
   const loaded = loadLibrary(db, day, now);
   assert.equal(loaded.needsSave, true);
-  assert.deepEqual(activeEntry(loaded.library).plan, validateDraft(plan));
+  assert.notEqual(loaded.library.activePlanID, JSON.parse(old).plan.id);
   assert.equal(activeEntry(loaded.library).rideDate, day);
-  assert.equal(storeLibrary(db, loaded.library), '');
-  const reloaded = loadLibrary(db, '2026-11-14', now);
-  assert.equal(reloaded.needsSave, false);
-  assert.equal(reloaded.library.plans.length, 1);
-  assert.deepEqual(reloaded.library, loaded.library);
-  assert.equal(db.getItem(draftKey), old);
+  await storeLibrary(db, loaded.library);
+  assert.equal(loadLibrary(db).needsSave, false);
+  assert.deepEqual(await readAll(db), loaded.library);
+  assert.equal(db.getItem(key), old);
 });
 
-test('creating and switching plans isolates edits and restores the active plan after reload', () => {
+test('creating and switching plans isolates edits and restores the active plan after reload', async () => {
   let { db, library } = setup();
   const first = structuredClone(activeEntry(library));
   library = createPlan(library, { name: '河堤', rideDate: '2026-11-14', totalDistanceMeters: 100000 }, now);
@@ -37,7 +32,7 @@ test('creating and switching plans isolates edits and restores the active plan a
   library = selectPlan(library, first.plan.id);
   assert.deepEqual(activeEntry(library), first);
   library = selectPlan(library, secondID);
-  storeLibrary(db, library);
+  await storeLibrary(db, library);
   assert.equal(activeEntry(loadLibrary(db, day, now).library).plan.totalDistanceMeters, 120000);
 });
 
@@ -61,9 +56,9 @@ test('copy gets a new plan and new point IDs, without changing distances or sour
   assert.deepEqual(library.plans[0], original);
 });
 
-test('history is an immutable export snapshot; renaming, editing and deleting do not rewrite it', () => {
+test('history is an immutable export snapshot; renaming, editing and deleting do not rewrite it', async () => {
   let { library } = setup(); const original = structuredClone(activeEntry(library));
-  library = recordExport(library, original, 'download', now);
+  library = await recordExport(library, original, 'download', { now });
   const snapshot = structuredClone(library.history[0]);
   library = updateDetails(library, original.plan.id, { name: '已改名', rideDate: '2026-11-20' }, now);
   library = updatePlan(library, { ...activeEntry(library).plan, stops: activeEntry(library).plan.stops.slice(1) }, now);
@@ -76,21 +71,66 @@ test('history is an immutable export snapshot; renaming, editing and deleting do
   assert.deepEqual(library.history[0], snapshot);
 });
 
-test('same export version is deduplicated but changed contents retain separate versions', () => {
+test('same export version is deduplicated but changed contents retain separate versions', async () => {
   let { library } = setup();
-  library = recordExport(library, activeEntry(library), 'download', now);
+  library = await recordExport(library, activeEntry(library), 'download', { now });
   const id = library.history[0].id;
-  library = recordExport(library, activeEntry(library), 'share', '2026-11-13T10:00:00.000Z');
+  library = await recordExport(library, activeEntry(library), 'share', { now: '2026-11-13T10:00:00.000Z' });
   assert.equal(library.history.length, 1);
   assert.equal(library.history[0].id, id);
   assert.equal(library.history[0].method, 'share');
   assert.equal(library.history[0].exportedAt, '2026-11-13T10:00:00.000Z');
   library = updatePlan(library, { ...activeEntry(library).plan, stops: activeEntry(library).plan.stops.slice(1) }, now);
-  library = recordExport(library, activeEntry(library), 'download', now);
+  library = await recordExport(library, activeEntry(library), 'download', { now });
   assert.equal(library.history.length, 2);
 });
 
-test('deleting the active or last plan preserves history and can be undone', () => {
+test('lazy export comparison preserves track versions and avoids reading unrelated snapshots', async () => {
+  let { db, library } = setup();
+  const first = structuredClone(activeEntry(library));
+  library = await recordExport(library, first, 'download');
+  const firstID = library.history[0].id;
+  await storeLibrary(db, library);
+  const saved = library;
+  library = structuredClone(library);
+  activeEntry(library).terrain.points[0].elevationMeters += 10;
+  library = await recordExport(library, activeEntry(library), 'share');
+  library = await recordExport(library, { ...first, name: '另一次骑行' }, 'share');
+  await storeLibrary(db, library, saved);
+  assert.deepEqual(await readAll(db), library);
+
+  const reloaded = loadLibrary(db).library;
+  assert.ok(reloaded.history.every(item => !item.terrain));
+  const calls = [], read = db.read;
+  db.read = key => { calls.push(key); return read(key); };
+  const again = await recordExport(reloaded, first, 'share', { storage: db, now });
+  assert.deepEqual(calls, reloaded.history.slice(1).map(trackKey));
+  assert.equal(again.history.length, 3);
+  assert.equal(again.history[0].id, firstID);
+  assert.equal(again.history[0].method, 'share');
+  assert.ok(reloaded.history.every(item => !item.terrain));
+  await storeLibrary(db, again, reloaded);
+  assert.deepEqual((await readAll(db)).history[0].terrain, first.terrain);
+  const noTerrain = { ...first, terrain: undefined };
+  const changed = await recordExport(reloaded, noTerrain, 'download', { storage: db });
+  assert.equal(changed.history.length, 4);
+});
+
+test('editing one plan leaves unopened tracks intact, removing a route frees the right record', async () => {
+  let { db, library } = setup();
+  const original = activeEntry(library);
+  library = duplicatePlan(library, original, { name: '第二份', rideDate: day }, now);
+  await storeLibrary(db, library);
+  const thin = loadLibrary(db).library;
+  await loadTrack(db, activeEntry(thin));
+  const next = structuredClone(thin);
+  delete activeEntry(next).terrain;
+  await storeLibrary(db, next, thin);
+  assert.ok(!db.sizes[trackKey(activeEntry(next))]);
+  assert.deepEqual((await readAll(db)).plans[0], original);
+});
+
+test('deleting the active or last plan preserves history and can be undone', async () => {
   let { library, db } = setup(); const original = structuredClone(activeEntry(library));
   library = createPlan(library, { name: '另一份', rideDate: day, totalDistanceMeters: 50000 }, now);
   const second = activeEntry(library);
@@ -98,21 +138,21 @@ test('deleting the active or last plan preserves history and can be undone', () 
   assert.equal(library.activePlanID, original.plan.id);
   library = deletePlan(library, original.plan.id);
   assert.equal(activeEntry(library), null);
-  storeLibrary(db, library);
+  await storeLibrary(db, library);
   assert.equal(loadLibrary(db, day, now).library.plans.length, 0);
   library = restorePlan(library, original);
   assert.deepEqual(activeEntry(library), original);
   assert.throws(() => restorePlan(library, original));
 });
 
-test('invalid dates, names, duplicate IDs and missing active references are rejected', () => {
+test('invalid dates, names, duplicate IDs and missing active references are rejected', async () => {
   const { library } = setup();
   assert.equal(validateDate('2028-02-29'), '2028-02-29');
   for (const date of ['2026-02-29', '2026-11-31', '2026-1-2', 'invalid']) assert.throws(() => validateDate(date));
   for (const name of ['', '  ', 'a'.repeat(61)]) assert.throws(() => createPlan(library, { name, rideDate: day, totalDistanceMeters: 1000 }, now));
   assert.throws(() => validateLibrary({ ...library, activePlanID: 'missing' }));
   assert.throws(() => validateLibrary({ ...library, plans: [...library.plans, library.plans[0]] }));
-  assert.throws(() => recordExport(library, activeEntry(library), 'completed', now));
+  await assert.rejects(recordExport(library, activeEntry(library), 'completed', { now }));
   assert.throws(() => updatePlan(library, { ...activeEntry(library).plan, id: samplePlan().id }, now));
 });
 
@@ -125,17 +165,14 @@ test('damaged or future library data stays untouched instead of falling back and
     assert.ok(loaded.message);
     assert.equal(db.getItem(libraryKey), raw);
   }
-  const db = storage(); db.setItem(draftKey, '{broken');
-  assert.equal(loadLibrary(db, day, now).writable, false);
-  assert.equal(db.getItem(draftKey), '{broken');
 });
 
-test('denied storage is reported, does not claim persistence, and keeps the in-memory plan usable', () => {
-  const denied = { getItem() { throw new Error('Denied'); }, setItem() { throw new Error('Denied'); } };
+test('denied storage is reported, does not claim persistence, and keeps the in-memory plan usable', async () => {
+  const denied = { sizes: {}, getItem() { throw new Error('Denied'); }, write() { throw new Error('Denied'); } };
   const loaded = loadLibrary(denied, day, now);
   assert.equal(loaded.writable, false);
   assert.ok(activeEntry(loaded.library));
   const before = structuredClone(loaded.library);
-  assert.ok(storeLibrary(denied, loaded.library));
+  await assert.rejects(storeLibrary(denied, loaded.library), /Denied/);
   assert.deepEqual(loaded.library, before);
 });

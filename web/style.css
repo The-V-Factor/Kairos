@@ -16,7 +16,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 html[data-focus-input="pointer"] :focus-visible { outline: none; }
 [hidden] { display: none !important; }
 html:not([data-page="calculator"]) #calculator, html[data-page="calculator"] #app, #preview-loading { display: none; }
-[data-loading-preview] #app { visibility: hidden; }
+[data-loading-storage] body, [data-loading-preview] #app { visibility: hidden; }
 [data-loading-preview] #preview-loading { display: grid; position: fixed; inset: 0; place-items: center; margin: 0; color: var(--ink); }
 .icon { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .icon-button { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; }
@@ -337,6 +337,31 @@ input::placeholder { color: var(--muted); font-size: 17px; font-weight: 400; }
 .help-body ol { padding-left: 20px; }
 .help-body li { padding-bottom: 8px; }
 .help-body p { color: var(--muted); }
+.space-entry { display: flex; align-items: center; justify-content: space-between; width: 100%; text-align: left; padding: 10px 0; color: var(--accent); border-block: 1px solid var(--line); }
+.space-entry strong, .space-entry small { display: block; color: var(--ink); }
+.space-entry small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.help-body #storage-warning { color: var(--notice); margin: 6px 0 0; }
+.space-sheet .sheet-body { padding: 6px 20px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.space-usage { display: flex; align-items: baseline; gap: 6px; color: var(--muted); }
+.space-usage strong { color: var(--ink); font-size: 30px; letter-spacing: -1px; }
+#space-meter { display: block; appearance: none; width: 100%; height: 8px; border: 0; border-radius: 8px; margin: 8px 0 14px; background: var(--line); overflow: hidden; }
+#space-meter::-webkit-meter-bar { background: var(--line); border: 0; }
+#space-meter::-webkit-meter-optimum-value { background: var(--accent); border-radius: 8px; }
+#space-meter::-moz-meter-bar { background: var(--accent); border-radius: 8px; }
+#space-done { margin-bottom: 14px; }
+#space-groups { display: grid; grid-template-columns: repeat(3,1fr); gap: 4px; }
+#space-groups button { min-height: 56px; padding: 6px 0; font-size: 13px; border-radius: 12px; background: var(--control); }
+#space-groups button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.space-sheet small { display: block; font-size: 11px; margin-top: 3px; }
+#space-items { max-height: 36dvh; overflow: auto; overscroll-behavior: contain; }
+#space-items label { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 11px 0; min-height: 50px; }
+#space-items input { width: 20px; height: 20px; accent-color: var(--accent); margin: 0; padding: 0; }
+#space-items strong { color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }
+.space-actions { position: sticky; bottom: -1px; padding-top: 10px; background: var(--surface); }
+#space-confirm { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#space-confirm p { grid-column: 1/-1; margin: 0 0 4px; }
+#space-confirm button { border-radius: 12px; background: var(--control); font-weight: 600; min-height: 44px; }
+#space-confirm #space-delete { background: #ad271f; color: white; }
 .haptics-option { display: flex; justify-content: space-between; align-items: center; min-height: 44px; gap: 16px; font-weight: 600; }
 .haptics-option input { width: 22px; height: 22px; accent-color: var(--accent); }
 .help-body .secondary { min-height: 44px; padding: 10px 14px; color: var(--accent); border: 1px solid #5b6344; border-radius: 12px; font-size: 13px; }
@@ -358,7 +383,6 @@ summary { cursor: pointer; font-size: 13px; }
 dl { font-size: 11px; }
 dt { color: var(--muted); margin-top: 12px; }
 dd { margin-left: 0; overflow-wrap: anywhere; }
-#replace-draft { margin-top: 20px; }
 @keyframes sheet-arrive { from { transform: translateY(35%); opacity: var(--sheet-entry-opacity, .4); } to { transform: translateY(0); opacity: 1; } }
 @media (max-height: 780px) {
   .library-sheet { --plan-row: 36px; --plan-header: 40px; --calendar-day: 28px; }

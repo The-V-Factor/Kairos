@@ -1,18 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { draftKey, samplePlan, parseDistance, validateDraft, saveStop, loadDraft, storeDraft, majorInterval } from '../plan.mjs';
+import { samplePlan, parseDistance, validateDraft, saveStop, majorInterval } from '../plan.mjs';
 import { encodeWorkout } from '../workout.mjs';
 
 test('draft round trip keeps identity, custom names and exact fixed locations', () => {
-  const data = new Map();
-  const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
   const plan = samplePlan();
   plan.stops[1] = { ...plan.stops[1], kind: 'custom', name: '巧克力', reminder: '吃巧克力' };
-  assert.equal(storeDraft(storage, plan), '');
-  const restored = loadDraft(storage);
-  assert.deepEqual(restored.plan, validateDraft(plan));
-  assert.deepEqual(encodeWorkout(restored.plan), encodeWorkout(plan));
-  assert.equal(restored.writable, true);
+  const restored = validateDraft(JSON.parse(JSON.stringify(plan)));
+  assert.deepEqual(restored, validateDraft(plan));
+  assert.deepEqual(encodeWorkout(restored), encodeWorkout(plan));
 });
 test('editing a point and deleting a middle point never move other points', () => {
   const original = validateDraft(samplePlan());
@@ -41,17 +37,8 @@ test('collisions, shrinking past a stop and incomplete custom names are rejected
   assert.throws(() => validateDraft({ ...plan, stops: [plan.stops[0], { ...plan.stops[1], id: plan.stops[0].id }] }));
   assert.deepEqual(plan, before);
 });
-test('malformed, future-version and unavailable storage preserve the old contents', () => {
-  for (const raw of ['{', JSON.stringify({ version: 2, plan: samplePlan() }), JSON.stringify({ version: 1, plan: {} })]) {
-    let writes = 0;
-    const storage = { getItem: () => raw, setItem: () => { writes++; } };
-    assert.equal(loadDraft(storage).writable, false);
-    assert.equal(writes, 0);
-  }
-  const unavailable = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('quota'); } };
-  assert.equal(loadDraft(unavailable).writable, false);
-  assert.ok(storeDraft(unavailable, samplePlan()).includes('未能保存'));
-  assert.equal(loadDraft({ getItem: key => { assert.equal(key, draftKey); return null; } }).writable, true);
+test('malformed drafts cannot be stored as plans', () => {
+  for (const plan of [null, {}, { ...samplePlan(), stops: null }]) assert.throws(() => validateDraft(plan));
 });
 test('distance parsing uses the displayed one-decimal precision and rejects ambiguous input', () => {
   assert.equal(parseDistance('14.542', 'km'), 14500);

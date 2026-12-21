@@ -1,6 +1,5 @@
 import { roundedMeters, validatePlan } from './workout.mjs';
 
-export const draftKey = 'kairos.web.plan.v1';
 export const kinds = { water: { title: '水', reminder: '喝水' }, gel: { title: '能量胶', reminder: '吃胶' }, custom: { title: '自定义', reminder: '' } };
 
 export function newID() {
@@ -17,11 +16,6 @@ const sampleStops = [
 ];
 export function samplePlan() {
   return { id: newID(), totalDistanceMeters: 75000, stops: sampleStops.map(stop => ({ id: newID(), ...stop })) };
-}
-
-export function isSamplePlan(plan) {
-  return plan.totalDistanceMeters === 75000 && plan.stops.length === sampleStops.length
-    && sampleStops.every((sample, i) => Object.keys(sample).every(key => plan.stops[i][key] === sample[key]));
 }
 
 export function parseDistance(text, unit) {
@@ -48,25 +42,6 @@ export function validateDraft(input) {
 
 export function saveStop(plan, stop) {
   return validateDraft({ ...plan, stops: [...plan.stops.filter(item => item.id !== stop.id), stop] });
-}
-
-export function loadDraft(storage) {
-  try {
-    const raw = storage.getItem(draftKey);
-    if (raw === null) return { plan: null, writable: true, message: '' };
-    const data = JSON.parse(raw);
-    if (data.version !== 1) throw new Error('版本不支持');
-    return { plan: validateDraft(data.plan), writable: true, message: '' };
-  } catch {
-    return { plan: null, writable: false, message: '本机草稿无法读取，原内容未被覆盖。当前修改仍可分享或下载。' };
-  }
-}
-
-export function storeDraft(storage, plan) {
-  try {
-    storage.setItem(draftKey, JSON.stringify({ version: 1, plan: validateDraft(plan) }));
-    return '';
-  } catch { return '未能保存到本机，请保留页面并先分享或下载计划。'; }
 }
 
 export function majorInterval(visibleMeters) {
