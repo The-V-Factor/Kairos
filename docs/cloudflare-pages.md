@@ -1,6 +1,6 @@
 # Cloudflare Pages 发布
 
-当前网页版由浏览器本地编辑、保存多份计划与导出历史、生成 `.workout` 文件，再由用户从 Safari 下载列表打开。没有 Kairos 服务端接口、D1、Pages Functions 或独立 Worker，也不需要 Apple 开发者账号。已有 `kairos` Worker 不作为这次发布目标。可选的 iGPSPORT 路书连接由浏览器直接访问中国站；`_headers` 的 `connect-src` 只放行 `https://prod.zh.igpsport.com`，不需要配置服务端账号、令牌或环境变量。
+当前网页版由浏览器本地编辑、保存多份计划与导出历史、生成 `.workout` 文件，再由用户从 Safari 下载列表打开。没有 Kairos 服务端接口、D1、Pages Functions 或独立 Worker，也不需要 Apple 开发者账号。已有 `kairos` Worker 不作为这次发布目标。`_headers` 的 `connect-src` 允许本站、路书连接使用的 `https://prod.zh.igpsport.com` 和沙盘近景使用的 `https://tiles.mapterhorn.com`。站点无需配置服务端账号或令牌。
 
 ## 推荐：Git 集成
 
@@ -28,6 +28,24 @@ Git 集成会在匹配分支推送后自动构建和发布。可在项目构建�
 4. 把生成的 HTTPS 地址用于验收，检查实际 Wi-Fi 与蜂窝网络。自定义域名可后续添加；不从 `pages.dev` 的名称推定国内所有网络均可访问。
 
 依据：[Cloudflare Git 集成](https://developers.cloudflare.com/pages/get-started/git-integration/)、[构建配置](https://developers.cloudflare.com/pages/configuration/build-configuration/)。
+
+## 沙盘地形
+
+完整构建用 Node 内置模块从 [Mapterhorn 的全球归档](https://mapterhorn.com/data-access/) 分段提取全国范围的全景和中景。每次构建需要联网，提取约 615 MB。无需单独的存储桶、数据库或 API 密钥。手机只下载当前沙盘需要的分块。
+
+| 层级 | 来源 | 使用时机 |
+| --- | --- | --- |
+| z8 全景 | 本站 `/terrain/8/`，994 块 | 带坐标路书的全局地形 |
+| z9 中景 | 本站 `/terrain/9/`，3,353 块 | 短路线自动细化，其他路线在放大超过 1.25 倍后加载 |
+| z11 近景 | `https://tiles.mapterhorn.com/11/{x}/{y}.webp` | 放大超过 2.25 倍且视野所需分块在预算内 |
+
+`web/motion/coverage.mjs` 是构建和浏览器共用的 XYZ 行区间。依据[公开区域轮廓](https://geo.datav.aliyun.com/areas_v3/bound/100000_full.json)选取相交分块，向外多留一格并排除归档中缺省的海面。站点不分发行政边界或道路底图。更新范围时应同时复核行区间、归档索引和测试中的分块数，检查[挂载文件数量和大小限制](https://developers.cloudflare.com/pages/platform/limits/)。
+
+`tools/package-terrain.mjs` 核对 PMTiles v3 索引、分段响应范围和同一轮构建的 ETag，逐个检查 512 × 512 无损 WebP 文件头和长度。归档不可达、版本中途变化或缺片会让构建失败，保留上一次成功部署。先检查构建日志中的归档响应和失败区间，恢复后重试完整构建。只在本机调试界面时可用 `rtk proxy node tools/package-web.mjs --ui-only`。Pages 构建始终要求完整地形。回滚时恢复上一份已验证的 Pages 部署，无需重写用户计划。
+
+每层最多请求 16 块，同时下载最多 3 块，每个请求超时 6 秒。视野过大、超出覆盖范围、网络失败或解码失败时保留可用的较粗地形，必要时使用沿线推算。地形可用后自动过渡，恢复联网会重试。分块编号可反映大致区域，请求省略凭据和来源网址，不发送轨迹、计划或登录令牌。压缩后的地形存入同一 IndexedDB，在 200 MB 总额度中最多占 12 MB，达到 160 MB 提醒线时优先淘汰。参见[来源及署名](https://mapterhorn.com/attribution/)、[缓存说明](https://mapterhorn.com/faq/) 和发布包内的 `NOTICE.txt`。
+
+验证时选一条带坐标的山路，核对同源 WebP 响应、近景跨域请求和页面 CSP。拦截近景检查中景保留，在没有缓存的隔离上下文拦截所有地形请求检查沿线推算。放大、平移、转动罗盘和切换剖面均应保留里程，75 km 示例不应发起地形请求。
 
 ## 可选：上传预构建目录
 

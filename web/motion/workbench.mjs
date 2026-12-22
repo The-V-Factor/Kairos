@@ -13,7 +13,7 @@ const scenes = { pit: loadingBench, atlas: reliefMap, ride: rehearsal, score: so
 
 // A view owns presentation and gestures. The ruler remains the cursor and
 // all writes go through the same validation, library and undo as the list.
-export function setupWorkbench(ruler, { openSheet, edit, add, remove, report, pending }) {
+export function setupWorkbench(ruler, { storage, openSheet, edit, add, remove, report, pending }) {
   const root = document.createElement('section'),
     content = document.getElementById('ride-content');
   root.id = 'ride-stage';
@@ -35,6 +35,7 @@ export function setupWorkbench(ruler, { openSheet, edit, add, remove, report, pe
     started = false;
   const s = {
     root,
+    storage,
     ruler,
     openSheet,
     pending,

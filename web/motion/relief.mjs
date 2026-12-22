@@ -1,102 +1,50 @@
 import {
-  sin,
-  abs,
-  pow,
-  sqrt,
-  min,
-  max,
-  floor,
-  round,
-  lerp,
-  clamp,
-  fade,
-  rng,
-  ctx,
-  grad,
-  mark,
-  blobShadow,
-  field,
+  sin, abs, sqrt, min, max, floor, round, lerp, clamp, fade, rng, ctx, grad, mark, blobShadow, field,
 } from './canvas.mjs';
-export function peaks(x, z) {
-  let q = x + field(x * 3.8 + 60, z * 4.1) * 0.058,
-    r = z + field(x * 4.1, z * 3.5 + 24) * 0.07;
-  function crag(u, v, h, s, t) {
-    let a = (q - u) / s,
-      b = (r - v) / t;
-    return h * max(0, 1 - Math.hypot(a, b)) ** 1.42;
+import { columns as nw, rows as nh, gridX, gridZ, heightAt, infer } from './landform.mjs';
+import { terrainSource } from './dem.mjs';
+import { gpuSurface } from './relief-gl.mjs';
+
+// Vertical exaggeration is for the maquette only. Route metrics and
+// grades always come from the original profile, never the rendered mesh.
+export function meshField(meters, geo) {
+  const L = nw * nh, vs = new Float32Array(L * 6), gz = new Float32Array(L), shadows = new Float32Array(L);
+  let low = Infinity, high = -Infinity;
+  for (const value of meters) {
+    low = min(low, value);
+    high = max(high, value);
   }
-  let mass = max(
-    crag(-0.02, -0.169, 0.584, 0.8, 0.88),
-    crag(-0.51, -0.23, 0.373, 0.58, 0.74),
-    crag(0.43, -0.29, 0.446, 0.58, 0.74),
-    crag(0.8, 0.05, 0.301, 0.49, 0.59),
-    crag(-0.76, 0.22, 0.213, 0.6, 0.4),
-    crag(0.09, 0.28, 0.19, 0.6, 0.33),
-  );
-  let f = 0,
-    scale = 0.127,
-    a = q * 4 + 3.1,
-    b = r * 4 - 11,
-    prev = 1;
-  for (let i = 0; i < 7; i++) {
-    let raw = abs(field(a, b)),
-      d = pow(1 - raw, 2.3) * prev;
-    f += (d - 0.42) * scale;
-    prev = clamp(d * 1.72 + 0.17);
-    scale *= 0.51;
-    let t = a * 0.81 - b * 1.87;
-    a = a * 1.87 + b * 0.81 + 13;
-    b = t - 6;
-  }
-  let rim = min((1 - abs(x)) * 3.6, (0.585 - abs(z)) * 4.1);
-  return max(0.009, 0.036 + (mass + f * min(0.97, 0.47 + mass * 1.07)) * (0.72 + 0.28 * fade(rim, 0, 0.98)));
-}
-function meshField() {
-  const nw = 421,
-    nh = 247,
-    L = nw * nh,
-    vs = new Float32Array(L * 6),
-    gz = new Float32Array(L),
-    shadows = new Float32Array(L);
+  const scale = min(.42 / max(150, high - low), geo ? 16 / (111320 * geo.latStep) : Infinity);
   for (let iz = 0; iz < nh; iz++)
     for (let ix = 0; ix < nw; ix++) {
-      const i = iz * nw + ix,
-        x = (ix / (nw - 1) - 0.5) * 2,
-        z = (iz / (nh - 1) - 0.5) * 1.17,
-        h = peaks(x, z);
-      vs[6 * i] = x;
-      vs[6 * i + 1] = z;
+      const i = iz * nw + ix, h = .014 + (meters[i] - low) * scale;
+      vs[6 * i] = gridX(ix);
+      vs[6 * i + 1] = gridZ(iz);
       vs[6 * i + 2] = gz[i] = h;
-      const cast = max(ix > 0 ? shadows[i - 1] - 0.0045 : 0, iz > 0 && ix > 0 ? shadows[i - nw - 1] - 0.0066 : 0);
+      const cast = max(ix > 0 ? shadows[i - 1] - 0.003 : 0, iz > 0 && ix > 0 ? shadows[i - nw - 1] - 0.004 : 0);
       shadows[i] = max(h, cast);
     }
   const R = rng(1977);
   for (let iz = 0; iz < nh; iz++)
     for (let ix = 0; ix < nw; ix++) {
-      const i = iz * nw + ix,
-        h = gz[i],
-        dx = (gz[ix ? i - 1 : i] - gz[ix < nw - 1 ? i + 1 : i]) * 95,
-        dz = (gz[iz ? i - nw : i] - gz[iz < nh - 1 ? i + nw : i]) * 95;
-      let sun = clamp((1.05 - dx * 0.94 - dz * 0.63) / sqrt((1 + dx * dx + dz * dz) * 2.385));
-      let ao = clamp(0.98 - (shadows[i] - h) * 6.3, 0.44, 1),
-        ramp = clamp(0.19 + sun * 0.9) * ao;
-      let moss = clamp(0.33 + field(ix * 0.055, iz * 0.047) * 0.21 + R() * 0.35);
-      let shade = [22 + 42 * moss, 63 + 45 * moss, 49 + 34 * moss];
-      let rock = fade(h * 1.04 + field(ix * 0.12, iz * 0.12) * 0.025 + R() * 0.016, 0.12, 0.39);
-      let snow = fade(h + R() * 0.032 + sun * 0.047, 0.34, 0.54);
-      for (let j = 0; j < 3; j++) {
-        let body = lerp(shade[j], [142, 154, 132][j], rock);
-        body = lerp(body, [245, 242, 210][j], snow);
-        vs[6 * i + 3 + j] = (body * ramp + 0.095 * body + [4, 12, 16][j] + R() * 5) / 255;
-      }
+      const i = iz * nw + ix, h = gz[i],
+        dx = (gz[ix ? i - 1 : i] - gz[ix < nw - 1 ? i + 1 : i]) * 115,
+        dz = (gz[iz ? i - nw : i] - gz[iz < nh - 1 ? i + nw : i]) * 115;
+      const sun = clamp((.83 - dx - dz * .68) / sqrt((1 + dx * dx + dz * dz) * 2.15));
+      const shade = clamp(1 - (shadows[i] - h) * 9, .38, 1);
+      const moss = field(ix * .045, iz * .045) * .14 + R() * .09;
+      const light = (.17 + sun * .83) * shade;
+      const stone = fade(h + moss * .34 + .04 * min(1, abs(dx) + abs(dz)), .2, .54);
+      const tint = clamp(h * 1.8 + moss);
+      vs[6 * i + 3] = (7 + lerp(18 + 100 * tint, 222, stone) * light + 32 * sun ** 4) / 255;
+      vs[6 * i + 4] = (25 + lerp(77 + 74 * tint, 207, stone) * light + 32 * sun ** 4) / 255;
+      vs[6 * i + 5] = (24 + lerp(53 + 19 * tint, 167, stone) * light) / 255;
     }
-  return { nw, nh, vs };
+  return { vs, gz };
 }
-let topography = null;
-
 // A software depth buffer keeps the terrain fully available offline.
-export function surface(w, h, R, cam, rough, frame) {
-  const { nw, nh, vs } = topography ??= meshField();
+function surface(w, h, R, cam, rough, frame, from, to, mix) {
+  let { vs } = from;
   const { ux, uz, vx, vz, down, up, cx, cy, s, project } = cam;
   const W = round(w * R),
     H = round(h * R);
@@ -109,10 +57,15 @@ export function surface(w, h, R, cam, rough, frame) {
       paint: ctx(w, h, R),
       img: texture.createImageData(W, H),
       depths: new Float32Array(W * H),
+      blend: new Float32Array(vs.length),
       vtx: new Float32Array((vs.length / 6) * 3),
     };
   }
-  const { texture, paint, img, depths, vtx } = frame;
+  const { texture, paint, img, depths, vtx, blend } = frame;
+  if (to) {
+    for (let i = 0; i < vs.length; i++) blend[i] = lerp(vs[i], to.vs[i], mix);
+    vs = blend;
+  }
   const data = img.data;
   data.fill(0);
   depths.fill(-20);
@@ -204,7 +157,7 @@ export function surface(w, h, R, cam, rough, frame) {
     const n = e % 2 === 0 ? nw - 1 : nh - 1;
     let lip = [],
       base = [];
-    for (let i = 0; i <= n; i++) {
+    for (let i = 0; i <= n; i += step) {
       let x = lerp(a[0], b[0], i / n),
         z = lerp(a[1], b[1], i / n),
         k = round((x + 1) * 0.5 * (nw - 1)) + nw * round((z / 1.17 + 0.5) * (nh - 1));
@@ -220,7 +173,7 @@ export function surface(w, h, R, cam, rough, frame) {
     paint.clip();
     for (let i = -5; i < 21; i++) {
       let line = [];
-      for (let j = 0; j <= n; j += 2) {
+      for (let j = 0; j <= n; j += 2 * step) {
         const x = lerp(a[0], b[0], j / n),
           z = lerp(a[1], b[1], j / n);
         line.push(project(x, z, 0.015 * i + sin(j * 0.012 + e) * 0.008 + field(j * 0.11, i * 0.087) * 0.005));
@@ -232,4 +185,85 @@ export function surface(w, h, R, cam, rough, frame) {
   }
   paint.drawImage(texture.canvas, 0, 0, w, h);
   return frame;
+}
+
+export function terrainScene(canvas, path, s, onLevel) {
+  let mesh = meshField(infer(path, s.profile), path.geo);
+  const opened = performance.now();
+  let pending, target, elapsed = 0, mix = 0, lastKey, frame;
+  const source = terrainSource(path.geo, s.storage, layer => {
+    pending = layer;
+    s.request();
+  });
+  let gpu = gpuSurface(canvas);
+  function lost() {
+    gpu = null;
+    lastKey = null;
+    canvas.hidden = true;
+    s.request();
+  }
+  canvas.addEventListener('webglcontextlost', lost);
+  function retry() {
+    source.cancel();
+    s.request();
+  }
+  window.addEventListener('online', retry);
+  function elevation(x, z, step = 1) {
+    const a = heightAt(mesh.gz, x, z, step);
+    return target ? lerp(a, heightAt(target.gz, x, z, step), mix) : a;
+  }
+  function project(camera, rough) {
+    const step = !gpu && (rough || target) ? 3 : 1;
+    return path.vertices.map(([x, z]) => camera.project(x, z, elevation(x, z, step)));
+  }
+  // Pause both the terrain and the projected line while a finger is down.
+  // Pending downloads may complete, but cannot move a hit target.
+  function advance(dt) {
+    if (pending && !target) {
+      target = meshField(pending.heights, path.geo);
+      onLevel(pending.z);
+      elapsed = pending.warm && performance.now() - opened < 200 ? .72 : 0;
+      pending = null;
+    }
+    if (!target) return false;
+    elapsed += dt;
+    mix = s.reduced ? 1 : fade(elapsed, 0, .72);
+    if (mix === 1) {
+      mesh = target;
+      target = null;
+      mix = 0;
+    }
+    lastKey = null;
+    return !!(target || pending);
+  }
+  function draw(c, w, h, d, camera, rough, opacity) {
+    const ratio = min(d, 2, 2100 / w);
+    const key = [w, h, ratio, camera.cx, camera.cy, camera.s, camera.ux, camera.uz, camera.down, rough].join('/');
+    if (gpu) canvas.style.opacity = opacity;
+    if (!opacity) return;
+    if (key !== lastKey) {
+      if (gpu) gpu.draw(w, h, ratio, camera, mesh, target, mix);
+      else {
+        const resolution = rough || target ? min(d, 1.26, 820 / w) : ratio;
+        frame = surface(w, h, resolution, camera, rough || !!target, frame, mesh, target, mix);
+      }
+      lastKey = key;
+    }
+    if (!gpu) {
+      c.globalAlpha = opacity;
+      c.drawImage(frame.paint.canvas, 0, 0, w, h);
+      c.globalAlpha = 1;
+    }
+  }
+  return {
+    advance, draw, project, elevation,
+    load: source.update,
+    cancel: source.cancel,
+    destroy() {
+      source.cancel();
+      window.removeEventListener('online', retry);
+      canvas.removeEventListener('webglcontextlost', lost);
+      gpu?.destroy();
+    },
+  };
 }

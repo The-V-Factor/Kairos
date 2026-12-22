@@ -19,3 +19,13 @@ test('at the limit only net growth is rejected, with atomic replacement and dele
   assert.deepEqual(nextUsage(sizes, { plans: 'x' }), { plans: 6, old: 3 });
   assert.deepEqual(nextUsage(sizes, { old: null }), { plans: limit - 3 });
 });
+
+test('terrain is disposable, bounded and cannot displace a plan or cause a storage warning', () => {
+  const before = { plans: 1, 'terrain/old': 8_000_000, 'terrain/recent': 4_000_000 };
+  assert.deepEqual(nextUsage(before, { 'terrain/new': 'a' }), {
+    plans: 1, 'terrain/recent': 4_000_000, 'terrain/new': 12,
+  });
+  assert.deepEqual(nextUsage({ plans: warning - 1 }, { 'terrain/x': 'a' }), { plans: warning - 1 });
+  assert.deepEqual(nextUsage({ plans: limit - 3, 'terrain/old': 3 }, { new: '' }), { plans: limit - 3, new: 3 });
+  assert.throws(() => nextUsage({ plans: limit - 3, 'terrain/old': 3 }, { new: 'a' }), StorageFull);
+});

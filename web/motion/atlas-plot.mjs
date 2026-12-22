@@ -209,12 +209,12 @@ function markers(c, s, pins, w, h, mix, zoom, plot, cursor, blocked) {
       )
         continue;
       if ((Y < H / 2 + 28 && X < W / 2 + 146) || (Y < H / 2 + 57 && X > w - W / 2 - 58)) continue;
-      if (Y > h - H / 2 - 24 && X < W / 2 + 216) continue;
+      if (Y > h - H / 2 - 31) continue;
       if (blocked.some((b) => abs(X - b.x) < (W + b.w) / 2 + 3 && abs(Y - b.y) < (H + b.h) / 2 + 3))
         continue;
       if (
         pins.some(
-          (p) => p.icon && p !== pin && abs(p.x - X) < W / 2 + p.r + 2 && abs(p.y - Y) < H / 2 + p.r + 2,
+          (p) => !p.covered && p !== pin && abs(p.x - X) < W / 2 + p.r + 2 && abs(p.y - Y) < H / 2 + p.r + 2,
         )
       )
         continue;

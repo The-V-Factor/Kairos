@@ -65,7 +65,7 @@ function sketch() {
 
   return samples;
 }
-function coordinates(points) {
+function coordinates(points, align) {
   // A local projection preserves the aspect ratio and crosses the date line by
   // the shortest arc. Use the same provider distance convention as routeTerrain.
   const factor = cos(((points.reduce((sum, p) => sum + p.latitude, 0) / points.length) * PI) / 180);
@@ -84,18 +84,28 @@ function coordinates(points) {
     maxZ = max(maxZ, z);
     return { x, z, d: p.distanceMeters };
   });
-  const scale = max((maxX - minX) / 1.86, (maxZ - minZ) / 0.92, 1e-12);
+  const width = maxX - minX, depth = maxZ - minZ;
+  // A north/south track can use the long edge of the relief board too.
+  // The paper view retains its original north-up orientation.
+  const portrait = align && depth > width;
+  const scale = max((portrait ? depth : width) / 1.86, (portrait ? width : depth) / 0.92, 1e-12);
+  const midX = (maxX + minX) * 0.5, midZ = (maxZ + minZ) * 0.5;
   for (const p of samples) {
-    p.x = (p.x - (maxX + minX) * 0.5) / scale;
-    p.z = (p.z - (maxZ + minZ) * 0.5) / scale;
+    const east = (p.x - midX) / scale, south = (p.z - midZ) / scale;
+    p.x = portrait ? -south : east;
+    p.z = portrait ? east : south;
   }
-  return samples;
+  // Invert exactly the same local projection when sampling the DEM.
+  const geo = scale > 1e-12 && factor > 0.001
+    ? { longitude: midX / factor, latitude: -midZ, lonStep: scale / factor, latStep: scale, portrait }
+    : null;
+  return { samples, geo };
 }
 
-export function routePath(entry) {
+export function routePath(entry, align = false) {
   const { route, plan } = entry,
     real = !!route?.points?.at(-1)?.distanceMeters;
-  const samples = real ? coordinates(route.points) : sketch();
+  const { samples, geo } = real ? coordinates(route.points, align) : { samples: sketch(), geo: null };
   const total = plan.totalDistanceMeters,
     source = real ? routeExtent(route, total) : total;
   const length = min(source, total);
@@ -109,7 +119,7 @@ export function routePath(entry) {
       f = b.d > a.d ? clamp((at - a.d) / (b.d - a.d)) : 1;
     vertices.push([lerp(a.x, b.x, f), lerp(a.z, b.z, f)]);
   }
-  return { vertices, length, real };
+  return { vertices, length, real, geo };
 }
 
 // Interpolate *on the plotted segment*. The polyline, pins and hit tests all
@@ -152,6 +162,48 @@ export function routeCamera(w, h, { x, y, pitch, zoom }, spin) {
   const cx = w / 2 + x * w * zoom;
   const cy = h / 2 + (0.023 + y) * h * zoom;
   return projector(cx, cy, scale * zoom, spin, pitch);
+}
+
+// Intersect the screen centre with the visible terrain, so turning the
+// compass after a pan rotates the spot under the camera, not the entire board.
+export function centreAnchor(w, h, camera, elevation) {
+  const { cx, cy, s, ux, uz, vx, vz, up, down } = camera;
+  const u = (w / 2 - cx) / s;
+  function at(height) {
+    const v = ((h / 2 - cy) / s + up * height) / down;
+    return [ux * u + vx * v, uz * u + vz * v, height];
+  }
+  const below = ([x, z, height]) => abs(x) <= 1 && abs(z) <= .585 && height <= elevation(x, z);
+  for (let high = .45; high > 0; high -= .005) {
+    if (!below(at(high - .005))) continue;
+    let low = high - .005;
+    for (let n = 0; n < 12; n++) {
+      const mid = (low + high) / 2;
+      if (below(at(mid))) low = mid;
+      else high = mid;
+    }
+    return at(low);
+  }
+  return at(0);
+}
+
+export function orbit(w, h, view, anchor, spin, pitch) {
+  const next = { ...view, spin, pitch };
+  if (!anchor) return next;
+  const [x, y] = routeCamera(w, h, next, spin).project(...anchor);
+  next.x += (.5 - x / w) / view.zoom;
+  next.y += (.5 - y / h) / view.zoom;
+  return next;
+}
+
+// Screen-axis limits alone allow a diagonal pan to miss the entire board.
+// Only constrain a drag once its centre ray has passed the terrain edge.
+export function boundPan(w, h, view, elevation) {
+  const { spin, pitch } = view;
+  const [x, z, height] = centreAnchor(w, h, routeCamera(w, h, view, spin), elevation);
+  if (height > 0) return view;
+  const u = clamp(x, -.99, .99), v = clamp(z, -.575, .575);
+  return orbit(w, h, view, [u, v, elevation(u, v)], spin, pitch);
 }
 
 export function projector(cx, cy, s, spin, pitch) {

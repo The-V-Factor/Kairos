@@ -18,7 +18,7 @@ export function routeEnds(s, canvas) {
     return button;
   });
   return (c, w, h, ends, pins, bottom = h) => {
-    const foot = paper || tip?.offsetHeight ? h - 29 : h;
+    const foot = paper || tip?.offsetHeight || canvas.parentElement.querySelector('.atlas-source:not([hidden])') ? h - 31 : h;
     const visible = [];
     buttons.forEach((button, i) => {
       const point = ends[i];
@@ -50,7 +50,7 @@ export function routeEnds(s, canvas) {
             halfH = pair && !row ? 46 : 22;
           const X = clamp(cx + dx, halfW + 2, w - halfW - 2);
           const top = X + halfW > w - (paper ? 58 : 82) ? 59 : !paper && X - halfW < 152 ? 29 : 0;
-          const base = X - halfW < (paper ? 153 : 220) ? Math.min(bottom, foot) : bottom;
+          const base = !paper || X - halfW < 153 ? Math.min(bottom, foot) : bottom;
           const Y = clamp(cy + dy, top + halfH + 2, base - halfH - 2);
           const overlaps = (x, y, r) => abs(X - x) < halfW + r && abs(Y - y) < halfH + r;
           let cost = reach + (dx && row ? 34 : 0) + abs(X - cx - dx) + abs(Y - cy - dy);
