@@ -2,6 +2,8 @@
 export const limit = 200_000_000, warning = 160_000_000;
 export const libraryKey = 'kairos.web.library.v1';
 export const fileKey = 'open/workout';
+export const tilePrefix = 'terrain/';
+const tileLimit = 12_000_000;
 const encoder = new TextEncoder();
 const metaKey = '@usage';
 export const totalBytes = sizes => Object.values(sizes).reduce((sum, value) => sum + value, 0);
@@ -25,7 +27,17 @@ export function nextUsage(sizes, changes) {
     if (value === null) delete next[key];
     else next[key] = byteSize(key, value);
   }
-  if (totalBytes(next) > limit) throw new StorageFull();
+  // Drop the oldest re-downloadable tiles before they can crowd out a
+  // plan. Decide inside the same transaction as the user's write.
+  const tiles = Object.keys(next).filter(key => key.startsWith(tilePrefix));
+  let used = totalBytes(next), cached = tiles.reduce((sum, key) => sum + next[key], 0);
+  for (const key of tiles) {
+    if (cached <= tileLimit && used < warning) break;
+    used -= next[key];
+    cached -= next[key];
+    delete next[key];
+  }
+  if (used > limit) throw new StorageFull();
   return next;
 }
 
@@ -99,8 +111,11 @@ export async function openStorage(keys = []) {
               if (library && current.revision !== version) throw new Error('原计划或路线已更改，请刷新页面后重试。');
               meta.sizes = current.sizes;
               next = { sizes: nextUsage(current.sizes, changes), revision: current.revision + Number(library) };
+              for (const key of Object.keys(current.sizes)) {
+                if (key.startsWith(tilePrefix) && !Object.hasOwn(next.sizes, key) && !Object.hasOwn(changes, key)) store.delete(key);
+              }
               for (const [key, value] of Object.entries(changes)) {
-                if (value === null) store.delete(key);
+                if (value === null || !Object.hasOwn(next.sizes, key)) store.delete(key);
                 else store.put(value, key);
               }
               store.put(next, metaKey);
@@ -117,7 +132,7 @@ export async function openStorage(keys = []) {
         });
       } catch (cause) {
         const error = cause?.name === 'QuotaExceededError' ? new StorageFull(true) : cause;
-        if (error instanceof StorageFull) storage.onFull?.(error);
+        if (error instanceof StorageFull && !Object.keys(changes).every(key => key.startsWith(tilePrefix))) storage.onFull?.(error);
         throw error;
       }
     },

@@ -96,7 +96,7 @@ const ruler = new DistanceRuler($('ruler'), value => {
   }
 });
 const workbench = setupWorkbench(ruler, {
-  openSheet, edit: openComposer, add: loadSupply, remove: eraseStop, report: text => message('result', text),
+  storage, openSheet, edit: openComposer, add: loadSupply, remove: eraseStop, report: text => message('result', text),
   pending(busy) {
     $('download').disabled = busy || !prepared || sharing || removing.size > 0;
     $('undo').disabled = busy;

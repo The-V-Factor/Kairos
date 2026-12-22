@@ -36,6 +36,12 @@ run.onclick = async () => {
   const storage = await openStorage([libraryKey]);
   try {
     if (!storage.available || totalBytes(storage.sizes) || localStorage.length || sessionStorage.length) throw Error('需要空白浏览器上下文');
+    const tile = new Blob([new Uint8Array(7_000_000)]);
+    await storage.setItem('terrain/v1/old', tile);
+    await storage.setItem('terrain/v1/new', tile);
+    check(await storage.read('terrain/v1/old') === null && (await storage.read('terrain/v1/new')).size === tile.size
+      && totalBytes(storage.sizes) < 12_000_000, '地形超过 12 MB 时，同一事务移除旧分块并同步用量');
+    await storage.setItem('terrain/v1/new', null);
     localStorage.setItem(libraryKey, 'legacy');
     localStorage.setItem('kairos.web.theme.v1', 'atlas');
     sessionStorage.setItem('kairos.web.generation.v1', 'legacy');
@@ -65,6 +71,8 @@ run.onclick = async () => {
     storage.onFull = () => full++;
     await storage.setItem(fileKey, file);
     check(totalBytes(storage.sizes) === limit && full === 1, '恰好 200 MB，提交成功并提示已满');
+    await storage.setItem('terrain/v1/unused', tile);
+    check(await storage.read('terrain/v1/unused') === null && full === 1, '达到上限时跳过地形缓存，不重复提示');
     let refused = false;
     try { await storage.setItem('x', ''); } catch (error) { refused = error instanceof StorageFull; }
     check(refused && full === 2 && await storage.read('x') === null, '再写一个字节会被拒绝');

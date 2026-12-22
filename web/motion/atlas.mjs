@@ -4,19 +4,18 @@ import { elevationAt } from '../terrain.mjs';
 import { kinds } from '../plan.mjs';
 import { icon, fuelArtwork } from '../artwork.mjs';
 import { stationColor, playback, sliderKeys, altitude, transport } from './controls.mjs';
-import { routePath, pointAt, nearestPoint, panOffset, routeCamera, sectionGrade } from './course.mjs';
-import { surface, peaks } from './relief.mjs';
+import { routePath, pointAt, nearestPoint, panOffset, routeCamera, centreAnchor, orbit, boundPan, sectionGrade } from './course.mjs';
+import { terrainScene } from './relief.mjs';
+import { compass } from './compass.mjs';
 import { plotRoute, profilePlot } from './atlas-plot.mjs';
 import { routeEnds } from './route-ends.mjs';
 
-const initial = { spin: -1.158, pitch: 0.923, zoom: 1, x: 0, y: 0, profileX: 0 };
+const maxZoom = 6.8;
 
 function magnify(view, factor) {
-  const zoom = clamp(view.zoom * factor, 1, 3.4);
+  const zoom = clamp(view.zoom * factor, 1, maxZoom);
   return {
     zoom,
-    x: panOffset(view.x, zoom),
-    y: panOffset(view.y, zoom),
     profileX: panOffset(view.profileX, zoom),
   };
 }
@@ -64,14 +63,17 @@ export function reliefMap(s) {
     <div><span></span><div class="odometer"><b></b><small></small></div></div>
   </div>
   <div class="map-basin">
-    <canvas class="atlas-map" aria-label="沙盘，点路线选里程，拖动空白处旋转"></canvas>
+    <canvas class="atlas-surface" aria-hidden="true"></canvas>
+    <canvas class="atlas-map" aria-label="沙盘，点路线选里程，拖动空白处平移"></canvas>
     <span class="map-note"></span>
+    <a class="atlas-source" href="https://mapterhorn.com/attribution/" target="_blank" rel="noopener noreferrer" hidden>© Mapterhorn</a>
     <button class="atlas-home" type="button" aria-label="恢复全景和初始方向">
       <svg class="icon" viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="19" stroke-opacity=".4"/><path d="M21 2v3M21 37v3M2 21h3M37 21h3"/>
       <path d="M21 7 27 23 21 20 15 23Z" fill="currentColor" stroke="none"/><path d="M21 20 27 23 21 33 15 23Z" fill="currentColor" opacity=".4" stroke="none"/></svg>
       <span>全景</span>
     </button>
     <span class="atlas-tip"></span>
+    <button type="button" class="atlas-compass" aria-label="旋转罗盘"><canvas aria-hidden="true"></canvas></button>
   </div>
   <div class="motion-footer">
     <div class="atlas-modes" role="group" aria-label="路线视角">
@@ -94,8 +96,14 @@ export function reliefMap(s) {
   const metrics = root.querySelectorAll('.atlas-metrics > div'),
     primary = find('.stage-add');
   const paintEnds = routeEnds(s, map);
-  const { vertices, length, real } = routePath(s.entry);
-  const model = vertices.map(([x, z]) => [x, z, peaks(x, z) + 0.011]);
+  const path = routePath(s.entry, true);
+  const { length, real } = path;
+  const dial = find('.atlas-compass');
+  const orientation = path.geo?.portrait ? Math.PI / 2 : 0;
+  const wide = matchMedia('(min-width:900px)').matches;
+  const aspect = map.clientHeight / max(1, map.clientWidth);
+  const initial = { spin: wide ? -.27 : -clamp(aspect * 1.45 - .57, .18, .85),
+    pitch: wide ? .92 : clamp(aspect * .97, .61, .92), zoom: 1, x: 0, y: 0, profileX: 0 };
   const renderPlay = transport(s, '播放', '沿骑行方向播放');
   const clock = playback(s);
   const fingers = new Map();
@@ -103,10 +111,7 @@ export function reliefMap(s) {
     hits = [],
     points = [],
     plot,
-    cache,
-    cacheKey;
-  const wide = matchMedia('(min-width:900px)');
-  const bearing = () => view.spin + (wide.matches ? 0.89 : 0);
+    level = 0;
   let profile = false,
     mix = 0,
     view = { ...initial },
@@ -114,6 +119,28 @@ export function reliefMap(s) {
     goal = null,
     morph = null;
   sliderKeys(map, s);
+  const scene = terrainScene(find('.atlas-surface'), path, s, z => {
+    level = z;
+    status();
+  });
+  const dialControl = compass(dial, () => {
+    if (gesture || morph || profile) return;
+    s.pause();
+    goal = null;
+    const w = map.clientWidth, h = map.clientHeight;
+    const anchor = (view.zoom > 1 || view.x || view.y)
+      ? centreAnchor(w, h, routeCamera(w, h, view, view.spin), scene.elevation) : null;
+    gesture = { type: 'rotate', view, anchor };
+    return { spin: view.spin + orientation, pitch: view.pitch };
+  }, (spin, pitch) => {
+    gesture.moved = true;
+    view = orbit(map.clientWidth, map.clientHeight, gesture.view, gesture.anchor, spin - orientation, pitch);
+    status();
+    s.request();
+  }, () => {
+    gesture = null;
+    s.request();
+  });
 
   function metric(i, label, value, unit = '') {
     const node = metrics[i];
@@ -174,7 +201,7 @@ export function reliefMap(s) {
       'aria-valuetext',
       [distance, altitude(s.profile, at), stop?.reminder].filter(Boolean).join('，'),
     );
-    if (lastAt !== at && !gesture && !goal && view.zoom > 1 && plot) reveal(at);
+    if (lastAt !== at && !gesture && !goal && (view.zoom > 1 || view.x || view.y) && plot) reveal(at);
     lastAt = at;
     status();
   }
@@ -193,8 +220,8 @@ export function reliefMap(s) {
       h = map.clientHeight;
     if (x < 23 || x > w - 23 || y < 24 || y > h - 23) {
       aim({
-        x: panOffset(view.x + (0.5 - x / w) / view.zoom, view.zoom),
-        y: panOffset(view.y + (0.5 - y / h) / view.zoom, view.zoom),
+        x: view.x + (0.5 - x / w) / view.zoom,
+        y: view.y + (0.5 - y / h) / view.zoom,
       });
     }
   }
@@ -204,19 +231,22 @@ export function reliefMap(s) {
     const prompt = profile ? '海拔剖面，拖动曲线选里程' : '沙盘，点路线选里程';
     map.setAttribute(
       'aria-label',
-      prompt + (zoom > 1 ? '，拖动空白处平移' : profile ? '' : '，拖动空白处旋转'),
+      prompt + (profile ? '' : '，双指缩放，单指平移，底部罗盘旋转'),
     );
     const changed =
-      zoom > 1 ||
+      zoom > 1 || view.x || view.y ||
       abs(Math.sin((view.spin - initial.spin) / 2)) > 0.015 ||
       abs(view.pitch - initial.pitch) > 0.015;
-    find('[data-in]').disabled = zoom >= 3.4;
+    find('[data-in]').disabled = zoom >= maxZoom;
     find('[data-out]').disabled = zoom <= 1;
     home.hidden = profile && zoom === 1;
     home.querySelector('span').hidden = !changed;
+    const north = view.spin + orientation;
     home.querySelector('svg').style.transform =
-      'rotate(' + Math.atan2(Math.sin(bearing()), Math.cos(bearing()) * Math.sin(view.pitch)) + 'rad)';
-    const terrain = real ? '路书轨迹 · 示意地形' : '示意路线 · 示意地形';
+      'rotate(' + Math.atan2(Math.sin(north), Math.cos(north) * Math.sin(view.pitch)) + 'rad)';
+    const terrain = level ? '真实地形 · ' + ({ 8: '全景', 9: '中景', 11: '近景' })[level]
+      : (real ? '路书轨迹' : '示意路线') + (s.profile ? ' · 沿线推算' : ' · 暂无海拔');
+    find('.atlas-source').hidden = !level || profile;
     const caption = !s.profile
       ? '暂无海拔 · 里程轴'
       : s.profile.source === 'simulation'
@@ -232,11 +262,9 @@ export function reliefMap(s) {
         : terrain;
     find('.atlas-tip').textContent = s.playing
       ? '沿骑行方向播放'
-      : zoom > 1
-        ? '拖动空白处平移 · 点路线选位'
-        : profile
-          ? '左右拖动选里程 · 双指缩放'
-          : '点路线选位 · 拖动旋转 · 双指放大';
+      : profile
+        ? '左右拖动选里程 · 双指缩放'
+        : '横拖罗盘旋转 · 竖拖调俯角';
   }
 
   function aim(changes) {
@@ -249,15 +277,17 @@ export function reliefMap(s) {
     aim(magnify(goal?.to ?? view, factor));
   }
   function switchView(flat) {
-    if (profile === flat) return;
+    if (profile === flat || gesture) return;
     s.pause();
     profile = flat;
+    dial.hidden = flat;
+    if (flat) scene.cancel();
     morph = { start: performance.now(), from: mix };
     if (view.zoom > 1 && !goal) {
       // The map was not drawn while zooming the profile.
       if (!flat) {
-        const camera = routeCamera(map.clientWidth, map.clientHeight, view, bearing());
-        points = model.map((p) => camera.project(...p));
+        const camera = routeCamera(map.clientWidth, map.clientHeight, view, view.spin);
+        points = scene.project(camera);
       }
       reveal(s.at);
     }
@@ -280,8 +310,8 @@ export function reliefMap(s) {
   primary.onclick = () => s.edit();
   find('.atlas-list').onclick = () => showStations(s);
 
-  // Freeze the camera pivot during a scrub. Only explicit camera gestures
-  // change the projection. Touching a marker never moves the station.
+  // A tap picks a station. On the relief, a drag always pans even if it
+  // starts on the route. Only the elevation profile scrubs on drag.
   function pixel(e) {
     const r = map.getBoundingClientRect();
     return [e.clientX - r.x, e.clientY - r.y];
@@ -302,7 +332,8 @@ export function reliefMap(s) {
   }
   // A pinch can begin on either flag. Capture both fingers on the same canvas.
   map.parentElement.onpointerdown = (e) => {
-    if (e.button !== 0 || morph || !points.length || fingers.size >= 2 || home.contains(e.target)) return;
+    if (e.button !== 0 || morph || !points.length || fingers.size >= 2 || gesture?.type === 'rotate'
+      || e.target.closest('.atlas-home, .atlas-compass, .atlas-source')) return;
     e.preventDefault();
     s.pause();
     goal = null;
@@ -318,9 +349,7 @@ export function reliefMap(s) {
         : hits
             .filter((p) => abs(p.x - x) <= p.w / 2 && abs(p.y - y) <= p.h / 2)
             .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
-      const near = profile
-        ? abs(plot.position(plot.distance(x))[1] - y)
-        : nearestPoint(points, length, x, y).distance;
+      const near = profile && abs(plot.position(plot.distance(x))[1] - y) <= 25;
       gesture = { type: 'pending', x, y, pin, near, view: { ...view } };
     }
   };
@@ -341,25 +370,20 @@ export function reliefMap(s) {
       dy = y - g.y;
     if (g.type === 'pending') {
       if (Math.hypot(dx, dy) < 5) return;
-      if (g.pin || g.near <= (profile ? 25 : 17)) g.type = 'scrub';
-      else if (view.zoom > 1) g.type = 'pan';
-      else g.type = profile ? 'scrub' : 'rotate';
+      g.type = profile && (g.pin || g.near || view.zoom === 1) ? 'scrub' : 'pan';
     }
     if (g.type === 'pan') {
       if (profile) {
         view.profileX = panOffset(g.view.profileX + dx / (plot.right - plot.left) / view.zoom, view.zoom);
       } else {
-        view.x = panOffset(g.view.x + dx / map.clientWidth / view.zoom, view.zoom);
-        view.y = panOffset(g.view.y + dy / map.clientHeight / view.zoom, view.zoom);
+        const w = map.clientWidth, h = map.clientHeight;
+        const x = g.view.x + dx / w / view.zoom;
+        const y = g.view.y + dy / h / view.zoom;
+        view = boundPan(w, h, { ...g.view, x, y }, scene.elevation);
       }
       s.request();
-    } else if (g.type === 'rotate') {
-      view.spin = g.view.spin + dx * 0.0105;
-      view.pitch = clamp(g.view.pitch - dy * 0.005, 0.52, 1.34);
-      status();
-      s.request();
     } else if (g.pin && !g.pin.anchor) {
-      const p = profile ? plot.position(g.pin.at) : pointAt(points, length, g.pin.at);
+      const p = plot.position(g.pin.at);
       choose(p[0] + dx, p[1] + dy, false);
     } else choose(x, y, false);
   };
@@ -377,7 +401,7 @@ export function reliefMap(s) {
         s.request();
       };
 
-  function draw(now) {
+  function draw(now, dt) {
     const { c, w, h, d } = clearCanvas(map);
     if (!w || !h) return;
     if (morph) {
@@ -398,39 +422,29 @@ export function reliefMap(s) {
       }
       status();
     }
-    const { zoom, x, y, pitch } = view,
-      spin = bearing();
-    if (mix !== 1) {
-      const rough = !!goal || ['rotate', 'pan', 'pinch'].includes(gesture?.type);
-      const key = [w, h, d, zoom, x, y, spin, pitch, rough].join('/');
-      if (key !== cacheKey) {
-        const camera = routeCamera(w, h, view, spin);
-        points = model.map((p) => camera.project(...p));
-        cache = surface(
-          w,
-          h,
-          rough ? min(d, 1.26, 820 / w) : min(2, 2100 / w, max(1.45, d)),
-          camera,
-          rough,
-          cache,
-        );
-        cacheKey = key;
-      }
-      c.globalAlpha = 1 - fade(mix, 0, 0.77);
-      c.drawImage(cache.paint.canvas, 0, 0, w, h);
-      c.globalAlpha = 1;
-    }
+    const { zoom, spin, pitch } = view;
+    const camera = routeCamera(w, h, view, spin);
+    const settled = !(gesture || morph || goal || profile);
+    if (settled) scene.load(zoom, camera, w, h);
+    const changing = settled && scene.advance(dt);
+    const rough = !!(goal || gesture?.moved || gesture?.type === 'pan' || gesture?.type === 'pinch');
+    if (mix !== 1) points = scene.project(camera, rough);
+    scene.draw(c, w, h, d, camera, rough, 1 - fade(mix, 0, .77));
+    if (!profile) dialControl.draw(spin + orientation, pitch);
     plot = profilePlot(s, w, h, zoom, (0.5 - view.profileX) * s.total);
     hits = plotRoute(c, s, points, length, plot, w, h, mix, zoom, paintEnds);
-    return !!(goal || morph);
+    return !!(goal || morph || changing);
   }
   return {
     draw,
     sync,
     start: clock.start,
     advance: clock.advance,
+    destroy: scene.destroy,
     stop() {
       fingers.clear();
+      dialControl.cancel();
+      scene.cancel();
       gesture = null;
       goal = morph = null;
       mix = Number(profile);

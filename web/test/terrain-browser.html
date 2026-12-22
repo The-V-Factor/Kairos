@@ -106,11 +106,22 @@ document.getElementById('run').onclick=async()=>{
   const node=selector=>$('ride-stage').querySelector(selector),map=node('.atlas-map');
   const position=()=>Number(map.getAttribute('aria-valuenow'));
   check(position()===37500,'首次进入沙盘跳到了终点');
+  const dial=node('.atlas-compass'),heading=()=>dial.getAttribute('aria-label');
+  const initial=heading(),turn=key=>dial.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{key,bubbles:true}));
+  check(dial.getBoundingClientRect().height>=44&&initial.includes('朝向'),'底部罗盘缺失或过小');
+  node('[data-in]').click();await wait(410);
+  turn('ArrowLeft');await wait(130);
+  check(heading()!==initial&&position()===37500&&!node('[data-out]').disabled,'放大后罗盘没有独立旋转');
+  turn('Home');await wait(130);
+  check(heading().includes('000°'),'罗盘未朝北');
+  node('.atlas-home').click();await wait(410);
+  check(heading()===initial&&node('[data-out]').disabled&&position()===37500,'全景没有复位或改变了选位');
+  ok('放大后罗盘可旋转、朝北和复位，里程保持不变');
   node('[data-back]').click();const meter=position();node('.stage-add').click();
   check($('composer').open&&$('composer-title').textContent.includes('编辑')&&Number($('stop-distance').value)*1000===meter,'有站时添加入口跳到别处');
   $('composer').close();await wait(120);check(position()===meter,'取消编辑后里程变化');
   node('[data-profile]').click();await wait(590);
-  check(position()===meter&&node('[data-profile]').getAttribute('aria-pressed')==='true','剖面没有沿用沙盘里程');
+  check(dial.hidden&&position()===meter&&node('[data-profile]').getAttribute('aria-pressed')==='true','剖面应隐藏罗盘并沿用沙盘里程');
   node('[data-in]').click();node('.stage-add').click();
   $('composer').close();await wait(90);
   check(node('[data-out]').disabled&&node('.atlas-home').hidden,'进入编辑器打断放大后，缩放按钮与画面不一致');
@@ -120,7 +131,7 @@ document.getElementById('run').onclick=async()=>{
   const entries=$('atlas-list').querySelectorAll('.atlas-stations button');entries[entries.length-1].click();await wait(390);
   check(position()===75000,'沿途补给列表不能定位终点');
   node('.atlas-home').click();node('[data-map]').click();await wait(590);
-  check(position()===75000,'返回沙盘丢失位置');
+  check(!dial.hidden&&position()===75000,'返回沙盘丢失位置或罗盘');
   map.dispatchEvent(new frame.contentWindow.KeyboardEvent('keydown',{key:'Home',bubbles:true}));
   check(position()===0,'键盘无法定位起点');
   ok('沙盘首屏、剖面、全览、沿途选站和原位编辑');
@@ -192,7 +203,17 @@ document.getElementById('run').onclick=async()=>{
  await db.setItem(themeKey,'atlas');await load();await settled(()=>stage('.atlas-metrics'));
  const metrics=stage('.atlas-metrics').children;
  check(metrics[1].textContent.includes('模拟海拔')&&metrics[1].textContent.includes('m')&&metrics[2].textContent.includes('%'),'默认示例缺少模拟海拔或坡度');
+ check(stage('.map-note').textContent.includes('示意路线'),'无坐标示例误标成了真实地形');
  ok('首次打开 75 km 示例能读到模拟海拔和坡度');
+ const surface=stage('.atlas-surface'),gl=surface.getContext('webgl2')?.getExtension('WEBGL_lose_context');
+ if(gl){
+  gl.loseContext();await settled(()=>surface.hidden);await wait(200);
+  const map=stage('.atlas-map'),pixels=map.getContext('2d').getImageData(0,0,map.width,map.height).data;
+  let painted=0;
+  for(let i=3;i<pixels.length;i+=4)if(pixels[i])painted++;
+  check(painted>map.width*map.height*.2,'WebGL 中断后软件绘制没有接管沙盘');
+  ok('WebGL 中断后沙盘仍能显示');
+ }
 
  await seed();
  const lib=await storedLibrary();

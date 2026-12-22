@@ -1,4 +1,4 @@
-import { byteSize, fileKey, limit, totalBytes, warning } from './storage.mjs';
+import { byteSize, fileKey, limit, tilePrefix, totalBytes, warning } from './storage.mjs';
 import { trackKey, withoutTrack } from './library.mjs';
 import { transferKey } from './generation.mjs';
 import { visitSheet } from './sheets.mjs';
@@ -14,7 +14,7 @@ export function setupStoragePanel({ storage, current, openSheet, remove, protect
   const descriptions = {
     history: '仅移除本机导出记录，保留计划和已导入手表的训练。',
     plans: '删除计划会一并移除其路线和补给，独立的导出历史仍保留。',
-    drafts: '可清理计算器草稿和临时训练文件。清理后，刷新将无法恢复这些草稿。',
+    drafts: '地形可重新下载。清理计算器草稿后，刷新将无法恢复这些草稿。',
   };
   let group, groups, selected, retry;
   const used = () => totalBytes(storage.sizes);
@@ -74,6 +74,9 @@ export function setupStoragePanel({ storage, current, openSheet, remove, protect
     };
     const drafts = Object.entries(storage.sizes).filter(([key]) => key.startsWith('draft/') || key === transferKey || key === fileKey)
       .map(([key, bytes], i) => ({ key, bytes, title: key === fileKey ? '临时训练文件' : `计算器草稿 ${i + 1}`, detail: '仅保存在本机' }));
+    const tiles = Object.keys(storage.sizes).filter(key => key.startsWith(tilePrefix));
+    if (tiles.length) drafts.push({ key: tilePrefix, title: '沙盘地形缓存', detail: '不影响计划和路书',
+      bytes: tiles.reduce((sum, key) => sum + storage.sizes[key], 0) });
     groups = { history: library.history.map(row), plans: library.plans.map(row), drafts };
     for (const rows of Object.values(groups)) rows.sort((a, b) => b.bytes - a.bytes);
     group = group ?? Object.keys(groups).find(key => groups[key].length) ?? 'plans';
@@ -112,7 +115,11 @@ export function setupStoragePanel({ storage, current, openSheet, remove, protect
     const before = used();
     $('space-manager').inert = true;
     try {
-      await remove(group, selected);
+      const keys = new Set(selected);
+      if (keys.delete(tilePrefix)) {
+        for (const key of Object.keys(storage.sizes)) if (key.startsWith(tilePrefix)) keys.add(key);
+      }
+      await remove(group, keys);
       summary(); manage();
       $('space-notice').textContent = '已释放 ' + size(before - used()) + '。';
       $('space-done').hidden = !retry;

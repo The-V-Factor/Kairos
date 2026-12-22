@@ -44,3 +44,16 @@ Bundled locally with its dependencies. The full ISC copyright and license
 notices for every bundled package are included in vendor/d3-zoom.LICENSE.txt.
 Build entry and exact dependency integrity lock are in tools/d3-zoom-entry.mjs
 and tools/d3-zoom-package-lock.json in the source repository.
+
+
+Terrain elevation data via Mapterhorn Terrain (Terrarium WebP).
+Full attribution and original data licenses:
+https://mapterhorn.com/attribution/
+https://download.mapterhorn.com/attribution.json
+https://mapterhorn.com/data-access/
+
+Copernicus DEM: Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014
+and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS
+by the European Union and ESA; all rights reserved.
+Kairos samples terrain tiles into a local mesh and exaggerates relief
+for display. Inferred terrain is generated from the ride profile.
