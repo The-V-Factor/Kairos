@@ -117,7 +117,30 @@ document.getElementById('run').onclick=async()=>{
   node('.atlas-home').click();await wait(410);
   check(heading()===initial&&node('[data-out]').disabled&&position()===37500,'全景没有复位或改变了选位');
   ok('放大后罗盘可旋转、朝北和复位，里程保持不变');
-  node('[data-back]').click();const meter=position();node('.stage-add').click();
+  const play=node('[data-play]'),playing=()=>play.getAttribute('aria-pressed')==='true';
+  play.click();
+  const before=position();
+  turn('ArrowRight');turn('ArrowDown');await wait(180);
+  check(playing()&&heading()!==initial&&position()>before,'播放中旋转或调整俯角中断了行进');
+  const rect=map.getBoundingClientRect(),capture=map.setPointerCapture;
+  const touch=(type,id,x)=>map.dispatchEvent(new frame.contentWindow.PointerEvent('pointer'+type,{
+   pointerId:id,pointerType:'touch',bubbles:true,clientX:rect.x+x,clientY:rect.y+rect.height/2,
+  }));
+  map.setPointerCapture=()=>{};
+  try{
+   touch('down',1,120);touch('move',1,160);touch('up',1,160);
+   touch('down',1,140);touch('down',2,240);touch('move',2,310);touch('up',2,310);touch('up',1,140);
+  }finally{map.setPointerCapture=capture;}
+  check(playing()&&!node('[data-out]').disabled,'平移或双指缩放中断了行进');
+  node('[data-in]').click();await wait(360);
+  check(playing()&&!node('[data-out]').disabled,'播放中放大中断了行进');
+  const zoomed=position();
+  node('[data-out]').click();node('.atlas-home').click();await wait(380);
+  check(playing()&&heading()===initial&&position()>zoomed,'缩小或复位中断了行进');
+  ok('播放中旋转、俯仰、缩放和复位，里程继续前进');
+  node('[data-back]').click();const meter=position();
+  check(!playing()&&meter===31600,'主动选站未暂停在目标里程');
+  node('.stage-add').click();
   check($('composer').open&&$('composer-title').textContent.includes('编辑')&&Number($('stop-distance').value)*1000===meter,'有站时添加入口跳到别处');
   $('composer').close();await wait(120);check(position()===meter,'取消编辑后里程变化');
   node('[data-profile]').click();await wait(590);

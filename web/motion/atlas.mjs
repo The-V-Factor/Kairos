@@ -125,7 +125,6 @@ export function reliefMap(s) {
   });
   const dialControl = compass(dial, () => {
     if (gesture || morph || profile) return;
-    s.pause();
     goal = null;
     const w = map.clientWidth, h = map.clientHeight;
     const anchor = (view.zoom > 1 || view.x || view.y)
@@ -273,7 +272,6 @@ export function reliefMap(s) {
     s.request();
   }
   function resize(factor) {
-    s.pause();
     aim(magnify(goal?.to ?? view, factor));
   }
   function switchView(flat) {
@@ -304,7 +302,6 @@ export function reliefMap(s) {
   find('[data-in]').onclick = () => resize(1.62);
   find('[data-out]').onclick = () => resize(1 / 1.62);
   home.onclick = () => {
-    s.pause();
     aim({ ...initial, spin: initial.spin + TAU * round((view.spin - initial.spin) / TAU) });
   };
   primary.onclick = () => s.edit();
@@ -330,12 +327,11 @@ export function reliefMap(s) {
       if (nearest.distance < (snap ? 28 : 60)) s.pick(nearest.meters);
     }
   }
-  // A pinch can begin on either flag. Capture both fingers on the same canvas.
+  // A pinch can begin on either flag. Only a confirmed selection via s.pick pauses playback.
   map.parentElement.onpointerdown = (e) => {
     if (e.button !== 0 || morph || !points.length || fingers.size >= 2 || gesture?.type === 'rotate'
       || e.target.closest('.atlas-home, .atlas-compass, .atlas-source')) return;
     e.preventDefault();
-    s.pause();
     goal = null;
     map.setPointerCapture(e.pointerId);
     const [x, y] = pixel(e);
